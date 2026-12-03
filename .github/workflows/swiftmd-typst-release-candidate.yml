@@ -34,7 +34,7 @@ jobs:
           pins = json.loads(Path("Package.resolved").read_text())["pins"]
           gfm = next(pin for pin in pins if pin["identity"] == "swift-gfm")
           assert gfm["state"] == {"version": "1.1.0", "revision": "9a4176be3bda0953f4ddb91ec63de77d1ad230fa"}
-          assert 'exact: "1.1.0"' in nested
+          assert 'from: "1.1.0"' in nested
           assert Path("Adapters/SwiftMDTypst/Sources/SwiftMDTypst/TypstASTExporter.swift").is_file()
           print("Core+Typst optional product with GFM 1.1.0: verified")
           PY
