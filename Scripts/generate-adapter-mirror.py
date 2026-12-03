@@ -80,9 +80,13 @@ def verify_public_dependencies(args, commit):
                  'https://github.com/ThorFuchs/Swift-Highlight.git')
     if (args.core_url, args.gfm_url, args.highlight_url) != canonical:
         raise ValueError('public verification requires the canonical HTTPS source URLs')
-    pins = {pin['identity']: pin['state'] for pin in json.loads(
-        (ROOT / 'Adapters/SwiftMDBlocks/Package.resolved').read_text())['pins']}
-    core_pins = {pin['identity']: pin['state'] for pin in json.loads((ROOT / 'Package.resolved').read_text())['pins']}
+    if getattr(args, 'qualified_pins', None) is not None:
+        core_pins = args.qualified_pins['.']
+        pins = args.qualified_pins['Adapters/SwiftMDBlocks']
+    else:
+        pins = {pin['identity']: pin['state'] for pin in json.loads(
+            (ROOT / 'Adapters/SwiftMDBlocks/Package.resolved').read_text())['pins']}
+        core_pins = {pin['identity']: pin['state'] for pin in json.loads((ROOT / 'Package.resolved').read_text())['pins']}
     if core_pins.get('swift-gfm') != pins.get('swift-gfm'):
         raise ValueError('Core and adapter SwiftGFM lockfile pins disagree')
     checks = (
@@ -121,6 +125,7 @@ def verify_public_dependencies(args, commit):
     return verified
 
 def main():
+    global ROOT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--core-version', required=True)
@@ -136,7 +141,20 @@ def main():
                         help='check public tags, lockfile commits and published Core compatibility')
     parser.add_argument('--include-locked-renderers', action='store_true',
                         help='fetch and verify pinned npm tarballs and bundle their renderer files')
+    parser.add_argument('--source-root', type=Path, help='Clean exact tagged source; requires the two final-main receipt archives')
+    parser.add_argument('--receipt-linux', type=Path)
+    parser.add_argument('--receipt-macos', type=Path)
     args = parser.parse_args()
+    qualification = None
+    if any((args.source_root, args.receipt_linux, args.receipt_macos)):
+        if not (args.source_root and args.receipt_linux and args.receipt_macos and
+                args.verify_public_dependencies and not args.local_test and args.include_locked_renderers):
+            parser.error('qualified generation requires exact source, both receipts, public mode and locked renderers')
+        if args.core_version != '1.4.0':
+            parser.error('these final-main receipts are specific to Swift-MD 1.4.0')
+        from adapter_release_receipts import verify_receipts
+        ROOT = args.source_root.resolve()
+        args.qualified_pins, qualification = verify_receipts(ROOT, args.receipt_linux, args.receipt_macos)
     if args.local_test == args.verify_public_dependencies:
         parser.error('choose exactly one of --local-test and --verify-public-dependencies')
     for version in (args.core_version, args.gfm_version, args.highlight_version, args.swifthtml_version):
@@ -153,6 +171,8 @@ def main():
         parser.error('source checkout must be clean, including untracked files')
     commit = git('rev-parse', 'HEAD').decode().strip()
     verified = verify_public_dependencies(args, commit) if args.verify_public_dependencies else {}
+    if qualification is not None and (commit != qualification['source_commit'] or verified['swift-md']['revision'] != commit):
+        raise ValueError('qualified source must be exactly the released Core commit')
     if args.local_test and public_tag(args.swifthtml_url, args.swifthtml_version) != swifthtml_provenance()['tested_revision']:
         raise ValueError('local SwiftHTML test tag differs from the tested revision')
     # Archive contains committed files only; no symlinks or traversal are accepted.
@@ -259,10 +279,16 @@ let package = Package(
     manifest = manifest.replace('BUNDLED_PRODUCT', '.library(name: "SwiftMDBundled", targets: ["SwiftMDBundled"]),' if args.include_locked_renderers else '')
     manifest = manifest.replace('BUNDLED_TARGET', '''.target(name: "SwiftMDBundled", dependencies: ["SwiftMDBlocks", .target(name: "SwiftMDJavaScriptCore", condition: .when(platforms: [.macOS, .iOS, .tvOS, .watchOS, .visionOS])), .target(name: "SwiftMDCompiler", condition: .when(platforms: [.linux]))], path: "Adapters/SwiftMDBlocks/Sources/SwiftMDBundled", resources: [.copy("RendererAssets")]),''' if args.include_locked_renderers else '')
     if args.local_test: manifest = manifest.replace('\n', '\n// LOCAL TEST ONLY — NEVER PUBLISH\n', 1)
+    if qualification is not None:
+        # GFM 1.2.0 requires Swift 6.4; state the actual consumer floor.
+        manifest = manifest.replace('// swift-tools-version: 6.1', '// swift-tools-version: 6.4', 1)
     (destination / 'Package.swift').write_text(manifest)
     (destination / 'README.md').write_bytes((destination / 'Adapters/SwiftMDBlocks/MIRROR_README.md').read_bytes())
     html = swifthtml_provenance()
-    (destination / 'MIRROR-ORIGIN.json').write_text(json.dumps({'source_commit':commit, 'local_test_only':args.local_test, 'dependencies':values, 'renderer_resources':renderer_resources, 'verified_public_tags':verified, 'swifthtml_tested_revision':html['tested_revision'], 'release_review_required':True}, indent=2) + '\n')
+    origin = {'source_commit':commit, 'local_test_only':args.local_test, 'dependencies':values, 'renderer_resources':renderer_resources, 'verified_public_tags':verified, 'swifthtml_tested_revision':html['tested_revision'], 'release_review_required':True}
+    if qualification is not None:
+        origin['final_main_qualification'] = qualification
+    (destination / 'MIRROR-ORIGIN.json').write_text(json.dumps(origin, indent=2) + '\n')
     print(f'Generated {destination} from {commit}; local test only: {args.local_test}')
 
 if __name__ == '__main__':
