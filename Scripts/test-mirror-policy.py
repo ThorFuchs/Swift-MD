@@ -67,6 +67,13 @@ class MirrorPolicyTests(unittest.TestCase):
         self.assertIn('from: "1.1.0"', manifest)
         self.assertIn('from: "1.0.1"', manifest)
         self.assertIn('.upToNextMinor(from: "0.0.1")', manifest)
+        self.assertIn('plugins: [.plugin(name: "SwiftMDVersionPlugin")]', manifest)
+        self.assertTrue((dest / 'Tools/SwiftMDCLI/Plugins/SwiftMDVersionPlugin/plugin.swift').is_file())
+        self.assertTrue((dest / 'Tools/SwiftMDCLI/Sources/SwiftMDVersionWriter/main.swift').is_file())
+        cli = (dest / 'Tools/SwiftMDCLI/Sources/SwiftMDCLI/main.swift').read_text()
+        self.assertIn('ResolvedSwiftGFM.version', cli)
+        self.assertIn('ResolvedSwiftGFM.revision', cli)
+        self.assertNotIn('SwiftGFM 1.1.0 (', cli)
         sentinel = dest / 'sentinel'
         sentinel.write_text('keep')
         result = self.run_generator(dest, '--local-test')
