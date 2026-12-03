@@ -22,7 +22,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 PATHS = ['Adapters/SwiftMDDOCX/Sources', 'Adapters/SwiftMDDOCX/Tests', 'Adapters/SwiftMDDOCX/README.md',
          'Adapters/SwiftMDBlocks/Sources', 'Adapters/SwiftMDBlocks/Tests', 'Adapters/SwiftMDBlocks/SwiftHTML-PROVENANCE.json',
-         'Adapters/SwiftMDBlocks/README.md', 'Adapters/SwiftMDBlocks/MIRROR_README.md', 'Tools/SwiftMDCLI/Sources',
+         'Adapters/SwiftMDBlocks/README.md', 'Adapters/SwiftMDBlocks/MIRROR_README.md', 'Tools/SwiftMDCLI/Sources', 'Tools/SwiftMDCLI/Plugins',
          'Tools/NodeDependencies/package.json', 'Tools/NodeDependencies/package-lock.json',
          'Scripts/run-linux-constrained.sh', 'Scripts/run-linux-supervised.py',
          'Scripts/run-linux-systemd.py', 'Scripts/systemd-worker-guard.py',
@@ -244,7 +244,9 @@ let package = Package(
         .target(name: "SwiftMDCompiler", dependencies: ["SwiftMDBlocks", "SwiftMDHighlight", "SwiftMDKaTeXNode", "SwiftMDPeleNode", .product(name: "SwiftMD", package: "Swift-MD"), .product(name: "SwiftGFM", package: "Swift-GFM")], path: "Adapters/SwiftMDBlocks/Sources/SwiftMDCompiler"),
         .target(name: "SwiftMDJavaScriptCore", dependencies: ["SwiftMDBlocks", "SwiftMDHighlight", .product(name: "SwiftMD", package: "Swift-MD"), .product(name: "SwiftGFM", package: "Swift-GFM")], path: "Adapters/SwiftMDBlocks/Sources/SwiftMDJavaScriptCore"),
         BUNDLED_TARGET
-        .executableTarget(name: "SwiftMDCLI", dependencies: ["SwiftMDBlocks", "SwiftMDHighlight", "SwiftMDKaTeXNode", "SwiftMDPeleNode", .product(name: "SwiftMD", package: "Swift-MD"), .product(name: "SwiftGFM", package: "Swift-GFM")], path: "Tools/SwiftMDCLI/Sources/SwiftMDCLI"),
+        .executableTarget(name: "SwiftMDCLI", dependencies: ["SwiftMDBlocks", "SwiftMDHighlight", "SwiftMDKaTeXNode", "SwiftMDPeleNode", .product(name: "SwiftMD", package: "Swift-MD"), .product(name: "SwiftGFM", package: "Swift-GFM")], path: "Tools/SwiftMDCLI/Sources/SwiftMDCLI", plugins: [.plugin(name: "SwiftMDVersionPlugin")]),
+        .executableTarget(name: "SwiftMDVersionWriter", path: "Tools/SwiftMDCLI/Sources/SwiftMDVersionWriter"),
+        .plugin(name: "SwiftMDVersionPlugin", capability: .buildTool(), dependencies: [.target(name: "SwiftMDVersionWriter")], path: "Tools/SwiftMDCLI/Plugins/SwiftMDVersionPlugin"),
         .testTarget(name: "SwiftMDDOCXTests", dependencies: ["SwiftMDDOCX"], path: "Adapters/SwiftMDDOCX/Tests/SwiftMDDOCXTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "SwiftMDBlocksTests", dependencies: ["SwiftMDBlocks", "SwiftMDHighlight", "SwiftMDKaTeXNode", "SwiftMDPeleNode", "SwiftMDCompiler", "SwiftMDJavaScriptCore", .product(name: "SwiftHTML", package: "Swift-HTML"), .product(name: "SwiftGFM", package: "Swift-GFM"), .product(name: "SwiftMD", package: "Swift-MD")], path: "Adapters/SwiftMDBlocks/Tests/SwiftMDBlocksTests"),
     ], swiftLanguageModes: [.v6]

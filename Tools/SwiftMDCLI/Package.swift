@@ -17,5 +17,9 @@ let package = Package(
         .product(name: "SwiftMDHighlight", package: "SwiftMDBlocks"),
         .product(name: "SwiftMDKaTeXNode", package: "SwiftMDBlocks"),
         .product(name: "SwiftMDPeleNode", package: "SwiftMDBlocks")
-    ])], swiftLanguageModes: [.v6]
+    ], plugins: [.plugin(name: "SwiftMDVersionPlugin")]),
+        .executableTarget(name: "SwiftMDVersionWriter"),
+        .plugin(name: "SwiftMDVersionPlugin", capability: .buildTool(),
+                dependencies: [.target(name: "SwiftMDVersionWriter")])
+    ], swiftLanguageModes: [.v6]
 )
