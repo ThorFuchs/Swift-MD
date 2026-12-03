@@ -1,0 +1,75 @@
+name: SwiftMD fresh compatible release graph
+on:
+  pull_request:
+    paths:
+      - "Package.swift"
+      - "Adapters/**/Package.swift"
+      - "Tools/SwiftMDCLI/Package.swift"
+      - "Scripts/verify-compatible-release-graph.py"
+      - "Scripts/qualify-compatible-release-graph.sh"
+      - ".github/workflows/compatible-release-graph.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Package.swift"
+      - "Adapters/**/Package.swift"
+      - "Tools/SwiftMDCLI/Package.swift"
+      - "Scripts/verify-compatible-release-graph.py"
+      - "Scripts/qualify-compatible-release-graph.sh"
+      - ".github/workflows/compatible-release-graph.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fresh:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select qualified Xcode
+        if: runner.os == 'macOS'
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          /Applications/Xcode_27.2.app/Contents/Developer/usr/bin/xcodebuild -version | grep -Fx 'Xcode 27.2'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - name: Fresh resolver, real package tests and mirror witness
+        run: bash Scripts/qualify-compatible-release-graph.sh "$RUNNER_TEMP/fresh-swiftmd-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-graph-${{ matrix.os }}
+          path: ${{ runner.temp }}/fresh-swiftmd-evidence/
+          if-no-files-found: warn
+  join:
+    needs: fresh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fresh-graph-*
+          path: graph-evidence
+      - name: Require exact cross-platform graph agreement
+        run: |
+          set -euo pipefail
+          for lane in graph-evidence/fresh-graph-ubuntu-24.04 graph-evidence/fresh-graph-xcode-27; do
+            test "$(cat "$lane/commit.txt")" = "$(git rev-parse HEAD)"
+            test "$(cat "$lane/tree.txt")" = "$(git rev-parse 'HEAD^{tree}')"
+            grep -Fx "FRESH RELEASE GRAPH PASS (not a published SwiftMD or mirror release)" "$lane/status.txt"
+          done
+          python3 Scripts/verify-compatible-release-graph.py join \
+            graph-evidence/fresh-graph-ubuntu-24.04/resolved \
+            graph-evidence/fresh-graph-xcode-27/resolved
