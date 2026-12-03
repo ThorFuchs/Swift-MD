@@ -11,3 +11,12 @@ No release, lock migration, or full consumer acceptance is claimed by this candi
 ## Baseline CI repair
 
 The first candidate exposed two intentional evidence constraints: the historical Typst workflow asserted the old exact manifest syntax, and the synthetic mirror consumer selected a newer Swift-Highlight release than the old fixture lock. Keep the historical baseline proof exact at the **fixture consumer root only** (synthetic Core and locked producers), while the generated production manifest stays range-based. This avoids silently rewriting historical provenance. A separate unconstrained latest-compatible graph qualification with fresh resolver receipts is still required; an exact fixture pass cannot establish it.
+
+
+## Released-producer admission — NR01.3
+
+Swift-GFM 1.2.0 is now published as an annotated tag at `56b02dc07cc07f143e4886c38ff521a2299e5dfd`. Its final-main CI and CodeQL passed. The previously qualified baseline stays intact: do not hand-edit locks or relabel historical tests.
+
+The new **SwiftMD fresh compatible release graph** workflow updates actual dependency resolutions in a disposable clone on macOS and Linux using Swift tools 6.4+. It requires the released GFM 1.2.0 identity, checks the overlapping package closures and exact checkout/tag identities, tests the real Core, Typst, Blocks, DOCX, EPUB, ODT and Export packages, builds the CLI and runs an independently generated local mirror consumer on Linux. EPUB and DOCX verification retain their independent format checks. Generated receipts are evidence only, not replacements for committed locks. The workflow retains logs and lockfiles and compares the two platform graphs. No remote tag or release is created.
+
+The existing six workflows qualify the historical baseline. The new workflow is a separate release-admission gate, not a substitute for any of them. The proposed Swift-MD 1.4.0 / generated Swift-MD-Adapters 1.5.0 versions remain subject to release review. Once the actual updated graph passes, take actual resolver receipts into the release preparation (no synthetic locks), run the exact final-main gates and regenerate the mirror from the approved committed source and public tags.
