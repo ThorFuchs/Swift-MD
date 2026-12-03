@@ -1,5 +1,11 @@
 # SwiftMD adapters
 
+[![Release](https://img.shields.io/github/v/release/ThorFuchs/Swift-MD-Adapters)](https://github.com/ThorFuchs/Swift-MD-Adapters/releases/latest)
+[![Source CI](https://github.com/ThorFuchs/Swift-MD/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MD/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+The CI badge reports the source repository's main workflow, not an independent mirror build. For the actual generated version, consult the [mirror releases](https://github.com/ThorFuchs/Swift-MD-Adapters/releases) and `MIRROR-ORIGIN.json` for its exact producer, resource and dependency identities.
+
 This package is generated from a committed SwiftMD source revision. Do not edit
 the mirror directly; develop and report issues in the SwiftMD source repository.
 `MIRROR-ORIGIN.json` records the revision, dependency versions and, when
@@ -8,7 +14,7 @@ bundled, renderer-archive integrity and file hashes.
 Add the mirror to a Swift package with:
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MD-Adapters.git", from: "1.2.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MD-Adapters.git", from: "1.4.0")
 ```
 
 Add `.product(name: "SwiftMDBundled", package: "Swift-MD-Adapters")` to the
@@ -57,3 +63,24 @@ publishing a mirror. A mirror marked `local_test_only` is never publishable.
 The `SwiftMDDOCX` product provides the experimental editable DOCX projection;
 see its [documentation](Adapters/SwiftMDDOCX/README.md) for supported content
 and explicit fallbacks.
+
+## License
+
+The project's own code is licensed under [Apache-2.0](LICENSE). The generated mirror preserves the applicable licenses and notices of its bundled third-party material.
+
+
+## Related projects
+
+Independent public libraries in the Swift document and publishing ecosystem. The links describe related capabilities, not mandatory package dependencies.
+
+| Project | Focus |
+| --- | --- |
+| [Swift-GFM](https://github.com/ThorFuchs/Swift-GFM) | GFM parsing, typed Markdown ASTs, source positions and rendering. |
+| [Swift-MD](https://github.com/ThorFuchs/Swift-MD) | Markdown-to-HTML compilation and document export adapters. |
+| [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML) | HTML parsing, querying and DOM transformation. |
+| [Swift-Highlight](https://github.com/ThorFuchs/Swift-Highlight) | Source-code tokenization, HTML and native text highlighting. |
+| [Swift-KaTeX](https://github.com/ThorFuchs/Swift-KaTeX) | TeX formula rendering and SwiftUI vector PDF artwork. |
+| [Swift-Mermaid](https://github.com/ThorFuchs/Swift-Mermaid) | Mermaid diagram rendering and SwiftUI vector PDF/SVG artwork. |
+| [Swift-Math-Engine](https://github.com/ThorFuchs/Swift-Math-Engine) | Native mathematical notation, layout and export engine (in development). |
+| [Swift-Typst](https://github.com/ThorFuchs/Swift-Typst) | Embedded Typst compilation and PDF generation. |
+| [SwiftUI-SpeechWaveform](https://github.com/ThorFuchs/SwiftUI-SpeechWaveform) | Native SwiftUI waveform for read-aloud and audio playback. |
