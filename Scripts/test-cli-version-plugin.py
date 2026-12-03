@@ -76,8 +76,20 @@ let package = Package(name: "Consumer", dependencies: [
             pins = json.loads((consumer / "Package.resolved").read_text())["pins"]
             assert len(pins) == 1 and pins[0]["state"] == {"version": version, "revision": revision}, pins
             print("Synthetic version, exact commit and executed code agree:", actual)
-        writers = list((consumer / ".build").rglob("SwiftMDVersionWriter-tool"))
-        writer = next(p for p in writers if p.is_file() and os.access(p, os.X_OK))
+        # Build the same writer source as an ordinary executable product.
+        # SwiftPM owns the binary layout; do not inspect private plugin paths
+        # or depend on the internal "-tool" executable naming convention.
+        lock = consumer / "Package.resolved"
+        before_writer_build = lock.read_bytes()
+        build = ["swift", "build", *common, "--configuration", "debug",
+                 "--disable-automatic-resolution"]
+        run([*build, "-j", "2", "--product", "SwiftMDVersionWriter"], env=env)
+        bin_dir = Path(run([*build, "--show-bin-path"], env=env, capture=True).strip())
+        assert bin_dir.is_absolute() and bin_dir.is_dir(), bin_dir
+        writer = bin_dir / "SwiftMDVersionWriter"
+        assert writer.is_file() and os.access(writer, os.X_OK), writer
+        assert lock.read_bytes() == before_writer_build, "Writer build changed the selected graph"
+        print("Writer product located through SwiftPM:", writer)
         head, output = base / "HEAD", base / "Generated.swift"
         head.write_text(revision + "\n")
         run([str(writer), version, revision, str(head), str(output)])

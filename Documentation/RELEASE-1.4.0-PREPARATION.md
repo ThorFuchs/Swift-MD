@@ -26,3 +26,12 @@ R1 [47109747297](https://github.com/ThorFuchs/Swift-MD/actions/runs/47109747297)
 R2 uses the canonical, version-resolved package from the actual graph, reads only the selected working copy's detached full .git/HEAD, compares any non-missing graph revision, and declares HEAD as a build input. The writer rechecks those bytes before emission. No Git subprocess, environment override, runtime checkout search, hardcoded version, or arbitrary lockfile fallback. Local overrides, symbolic/malformed HEAD, and mismatches fail closed.
 
 A local synthetic two-release SwiftPM fixture on Linux Swift 6.2.1 demonstrated the production plugin and writer tracking an in-place 1.1.0 to 1.2.0 resolver update, with actual changed producer behavior and exact generated commit; a mismatched HEAD was rejected without output. This is a local fixture, not public producer qualification. The added repeatable CI witness checks both synthetic versions and three refusal cases. Actual release matrix must pass again, including original CLI and downstream reference/custody gates.
+
+
+## R3 — portable writer test-harness discovery
+
+R2 [47114221353](https://github.com/ThorFuchs/Swift-MD/actions/runs/47114221353) proved the synthetic 1.1.0 → 1.2.0 resolver update on both Linux and macOS: selected version, exact commit and executed producer behavior agreed at each step. The subsequent refusal harness stopped with `StopIteration` while searching private build directories for a binary named `SwiftMDVersionWriter-tool`. The real fresh-release matrix and refusal checks were not reached in those runs. The separate seven-job [regression workflow](https://github.com/ThorFuchs/Swift-MD/actions/runs/47114221274) passed.
+
+R3 changes only test discovery: explicitly build the unchanged `SwiftMDVersionWriter` executable product with the fixture's isolated SwiftPM state, ask SwiftPM for the debug binary directory using `--show-bin-path`, verify the executable exists, and assert that the writer build does not alter `Package.resolved`. Retain the successful writer witness and all three refusal cases (mismatched, symbolic, malformed HEAD) without weakening their assertions. The production plugin, writer, CLI, package manifests, mirror generator, lockfiles and CI gates remain unchanged.
+
+This is a new candidate requiring the actual R3 workflows to pass. No release or merge is claimed.
