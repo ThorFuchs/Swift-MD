@@ -7,6 +7,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 OUT="$1"
 mkdir -p "$OUT"
+python3 Scripts/test-cli-version-plugin.py 2>&1 | tee "$OUT/cli-version-plugin-fixture.log"
 scopes=(. Adapters/SwiftMDBlocks Adapters/SwiftMDDOCX Adapters/SwiftMDEPUB Adapters/SwiftMDODT Adapters/SwiftMDTypst Tools/SwiftMDCLI Examples/DOCXGenerator Tests/MathMLBrowserProbe)
 for p in "${scopes[@]}"; do
   swift package --package-path "$p" update

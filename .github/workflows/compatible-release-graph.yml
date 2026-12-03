@@ -7,6 +7,7 @@ on:
       - "Tools/SwiftMDCLI/**"
       - "Scripts/verify-compatible-graph.py"
       - "Scripts/qualify-compatible-graph.sh"
+      - "Scripts/test-cli-version-plugin.py"
       - "Documentation/RELEASE-1.4.0-PREPARATION.md"
       - ".github/workflows/compatible-release-graph.yml"
   push:
@@ -17,6 +18,7 @@ on:
       - "Tools/SwiftMDCLI/**"
       - "Scripts/verify-compatible-graph.py"
       - "Scripts/qualify-compatible-graph.sh"
+      - "Scripts/test-cli-version-plugin.py"
       - "Documentation/RELEASE-1.4.0-PREPARATION.md"
       - ".github/workflows/compatible-release-graph.yml"
   workflow_dispatch:
