@@ -56,6 +56,8 @@ def main():
     html_revision = provenance['tested_revision']
     html_version = provenance['public_version']
     html_url = provenance['public_repository']
+    gfm_version = pin('swift-gfm')['version']
+    highlight_version = pin('swift-highlight')['version']
     if not html_version or not html_url:
         raise ValueError('a verified public SwiftHTML release is required')
     if call('git', 'rev-parse', 'HEAD', cwd=HTML_SOURCE, capture=True).strip() != html_revision:
@@ -146,7 +148,8 @@ def main():
         write(core_consumer / 'Package.swift', f'''// swift-tools-version: 6.1
 import PackageDescription
 let package = Package(name: "CoreConsumer", dependencies: [
-    .package(url: {json.dumps(core_url)}, exact: "{TEST_VERSION}")
+    .package(url: {json.dumps(core_url)}, exact: "{TEST_VERSION}"),
+    .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", exact: "{gfm_version}")
 ], targets: [.executableTarget(name: "CoreConsumer", dependencies: [
     .product(name: "SwiftMD", package: "Swift-MD")])])
 ''')
@@ -168,7 +171,10 @@ print("Core versioned consumer OK")
 import PackageDescription
 let package = Package(name: "AdapterConsumer", platforms: [.macOS(.v15)], dependencies: [
     .package(url: {json.dumps(core_url)}, exact: "{TEST_VERSION}"),
-    .package(url: {json.dumps(mirror.as_uri())}, exact: "{TEST_VERSION}")
+    .package(url: {json.dumps(mirror.as_uri())}, exact: "{TEST_VERSION}"),
+    .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", exact: "{gfm_version}"),
+    .package(url: "https://github.com/ThorFuchs/Swift-Highlight.git", exact: "{highlight_version}"),
+    .package(url: {json.dumps(html_url)}, exact: "{html_version}")
 ], targets: [.executableTarget(name: "AdapterConsumer", dependencies: [
     .product(name: "SwiftMD", package: "Swift-MD"),
     .product(name: "SwiftMDDOCX", package: "SwiftMDAdapters"),
@@ -223,6 +229,10 @@ print("Adapter versioned consumer: all three real renderers OK")
 import PackageDescription
 let package = Package(name: "CoexistConsumer", platforms: [.macOS(.v15)], dependencies: [
     .package(url: {json.dumps(mirror.as_uri())}, exact: "{TEST_VERSION}"),
+    .package(url: {json.dumps(core_url)}, exact: "{TEST_VERSION}"),
+    .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", exact: "{gfm_version}"),
+    .package(url: "https://github.com/ThorFuchs/Swift-Highlight.git", exact: "{highlight_version}"),
+    .package(url: {json.dumps(html_url)}, exact: "{html_version}"),
     .package(url: "https://github.com/scinfu/SwiftSoup.git", exact: "2.11.3")
 ], targets: [.executableTarget(name: "CoexistConsumer", dependencies: [
     .product(name: "SwiftMDBundled", package: "SwiftMDAdapters"),

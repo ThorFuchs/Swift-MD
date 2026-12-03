@@ -14,9 +14,9 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "Swift-MD", path: "../.."),
-        .package(url: "https://github.com/ThorFuchs/Swift-HTML.git", exact: "0.1.1"),
-        .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", exact: "1.1.0"),
-        .package(url: "https://github.com/ThorFuchs/Swift-Highlight.git", exact: "1.0.1"),
+        .package(url: "https://github.com/ThorFuchs/Swift-HTML.git", .upToNextMinor(from: "0.1.1")),
+        .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", from: "1.1.0"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Highlight.git", from: "1.0.1"),
     ],
     targets: [
         .target(name: "SwiftMDBlocks", dependencies: [.product(name: "SwiftMD", package: "Swift-MD"), .product(name: "SwiftHTML", package: "Swift-HTML"), .product(name: "SwiftGFM", package: "Swift-GFM")], resources: [.copy("Resources/SwiftSoup-2.14.4-LICENSE.txt"), .copy("Resources/LRUCache-MIT.txt"), .copy("Resources/SwiftHTML-Apache-2.0.txt")]),
