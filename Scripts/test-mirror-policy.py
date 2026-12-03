@@ -62,6 +62,11 @@ class MirrorPolicyTests(unittest.TestCase):
         self.assertTrue(origin['local_test_only'])
         self.assertTrue(origin['release_review_required'])
         self.assertIn('LOCAL TEST ONLY', (dest / 'Package.swift').read_text())
+        manifest = (dest / 'Package.swift').read_text()
+        self.assertNotIn('exact:', manifest)
+        self.assertIn('from: "1.1.0"', manifest)
+        self.assertIn('from: "1.0.1"', manifest)
+        self.assertIn('.upToNextMinor(from: "0.0.1")', manifest)
         sentinel = dest / 'sentinel'
         sentinel.write_text('keep')
         result = self.run_generator(dest, '--local-test')

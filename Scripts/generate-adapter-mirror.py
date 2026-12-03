@@ -230,10 +230,10 @@ let package = Package(
         .executable(name: "swift-md", targets: ["SwiftMDCLI"]),
     ],
     dependencies: [
-        .package(url: CORE_URL, exact: CORE_VERSION),
-        .package(url: GFM_URL, exact: GFM_VERSION),
-        .package(url: HIGHLIGHT_URL, exact: HIGHLIGHT_VERSION),
-        .package(url: SWIFTHTML_URL, exact: SWIFTHTML_VERSION),
+        .package(url: CORE_URL, from: CORE_VERSION),
+        .package(url: GFM_URL, from: GFM_VERSION),
+        .package(url: HIGHLIGHT_URL, from: HIGHLIGHT_VERSION),
+        .package(url: SWIFTHTML_URL, .upToNextMinor(from: SWIFTHTML_VERSION)),
     ],
     targets: [
         .target(name: "SwiftMDDOCX", dependencies: [.product(name: "SwiftGFM", package: "Swift-GFM")], path: "Adapters/SwiftMDDOCX/Sources/SwiftMDDOCX"),
