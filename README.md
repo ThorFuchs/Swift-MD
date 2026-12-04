@@ -1,5 +1,10 @@
 # SwiftMD
 
+[![Release](https://img.shields.io/github/v/release/ThorFuchs/Swift-MD)](https://github.com/ThorFuchs/Swift-MD/releases/latest)
+[![CI](https://github.com/ThorFuchs/Swift-MD/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MD/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Documentation](https://img.shields.io/badge/DocC-documentation-5B5BD6)](https://thorfuchs.github.io/Swift-MD/documentation/swiftmd/)
+
 SwiftMD compiles Markdown to HTML using SwiftGFM, a Swift wrapper around the
 pinned cmark-gfm C parser. The root SwiftPM product has no JavaScript runtime,
 browser UI, Apple framework, or optional renderer dependency. With no block
@@ -20,7 +25,7 @@ for published versions.
 ## Install the core library
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "1.1.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "1.4.0")
 ```
 
 Add `.product(name: "SwiftMD", package: "Swift-MD")` to your target.
@@ -35,10 +40,10 @@ print(result.html)
 
 ## Compile with all bundled renderers
 
-Add the generated adapter mirror to the package dependencies:
+For the bundled HTML pipeline, use the generated adapter mirror. Check its [published releases](https://github.com/ThorFuchs/Swift-MD-Adapters/releases) and `MIRROR-ORIGIN.json` for the supported graph. The 1.4.0 mirror requires Swift-MD 1.3.0 and Swift-GFM 1.1.0, so do not combine that mirror with the new 1.4.0 core floor in a single resolver graph. Select a compatible published mirror before combining them. The following standalone adapter example uses 1.4.0 as its minimum:
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MD-Adapters.git", from: "1.2.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MD-Adapters.git", from: "1.4.0")
 ```
 
 Add `.product(name: "SwiftMDBundled", package: "Swift-MD-Adapters")` to the
@@ -169,3 +174,24 @@ source-inclusive profile, an inspectable publication snapshot and an in-memory
 OCF writer. No root package or generated mirror dependency changes in the
 initial extraction draft. Native/Linux, EPUBCheck and clean distribution gates
 remain open; no released EPUB product is claimed yet.
+
+## License
+
+The project's own code is licensed under [Apache-2.0](LICENSE). Vendored and bundled third-party components retain their applicable licenses and notices. See the [security and license review](Documentation/SECURITY_LICENSE_REVIEW.md).
+
+
+## Related projects
+
+Independent public libraries in the Swift document and publishing ecosystem. The links describe related capabilities, not mandatory package dependencies.
+
+| Project | Focus |
+| --- | --- |
+| [Swift-GFM](https://github.com/ThorFuchs/Swift-GFM) | GFM parsing, typed Markdown ASTs, source positions and rendering. |
+| [Swift-MD-Adapters](https://github.com/ThorFuchs/Swift-MD-Adapters) | Generated SwiftPM distribution of SwiftMD adapters. |
+| [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML) | HTML parsing, querying and DOM transformation. |
+| [Swift-Highlight](https://github.com/ThorFuchs/Swift-Highlight) | Source-code tokenization, HTML and native text highlighting. |
+| [Swift-KaTeX](https://github.com/ThorFuchs/Swift-KaTeX) | TeX formula rendering and SwiftUI vector PDF artwork. |
+| [Swift-Mermaid](https://github.com/ThorFuchs/Swift-Mermaid) | Mermaid diagram rendering and SwiftUI vector PDF/SVG artwork. |
+| [Swift-Math-Engine](https://github.com/ThorFuchs/Swift-Math-Engine) | Native mathematical notation, layout and export engine (in development). |
+| [Swift-Typst](https://github.com/ThorFuchs/Swift-Typst) | Embedded Typst compilation and PDF generation. |
+| [SwiftUI-SpeechWaveform](https://github.com/ThorFuchs/SwiftUI-SpeechWaveform) | Native SwiftUI waveform for read-aloud and audio playback. |
