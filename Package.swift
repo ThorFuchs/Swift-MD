@@ -19,7 +19,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "SwiftMD", dependencies: [.product(name: "SwiftGFM", package: "Swift-GFM")]),
-        .target(name: "SwiftMDTypst", dependencies: [.product(name: "SwiftGFM", package: "Swift-GFM")]),
+        .target(name: "SwiftMDTypst", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDEPUB", dependencies: [
             .product(name: "SwiftGFM", package: "Swift-GFM"),
             .product(name: "Crypto", package: "swift-crypto"),
@@ -29,7 +29,7 @@ let package = Package(
         .target(name: "SwiftMDExport"),
         .target(name: "SwiftMDTestSupport", dependencies: ["SwiftMD"], path: "Tests/SwiftMDTestSupport"),
         .testTarget(name: "SwiftMDTests", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
-        .testTarget(name: "SwiftMDTypstTests", dependencies: ["SwiftMDTypst"]),
+        .testTarget(name: "SwiftMDTypstTests", dependencies: ["SwiftMDTypst", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDEPUBTests", dependencies: ["SwiftMDEPUB"], resources: [.copy("Fixtures")]),
         .testTarget(name: "SwiftMDODTTests", dependencies: ["SwiftMDODT", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDDOCXTests", dependencies: ["SwiftMDDOCX", "SwiftMD", "SwiftMDTestSupport"]),

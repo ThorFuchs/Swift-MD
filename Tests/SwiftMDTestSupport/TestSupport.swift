@@ -84,4 +84,59 @@ public enum TestSupport {
         return nil
         #endif
     }
+
+    /// Compiles Typst source with the `typst` command and returns the PDF's
+    /// text, or nil when `typst` or `pdftotext` is not installed.
+    ///
+    /// - Throws: ``ToolFailure`` with Typst's message when compilation fails.
+    public static func typstText(_ source: String, files: [(path: String, data: Data)] = []) throws -> String? {
+        #if os(macOS) || os(Linux)
+        guard let typst = executable("typst"), let pdftotext = executable("pdftotext") else { return nil }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data(source.utf8).write(to: directory.appendingPathComponent("main.typ"))
+        for file in files {
+            let url = directory.appendingPathComponent(file.path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try file.data.write(to: url)
+        }
+        let pdf = directory.appendingPathComponent("main.pdf").path
+        try run(typst, ["compile", "--root", directory.path, directory.appendingPathComponent("main.typ").path, pdf])
+        return try run(pdftotext, ["-layout", pdf, "-"])
+        #else
+        return nil
+        #endif
+    }
+
+    /// A command-line tool that failed, with its error output.
+    public struct ToolFailure: Error, CustomStringConvertible {
+        public let description: String
+    }
+
+    #if os(macOS) || os(Linux)
+    private static func executable(_ name: String) -> String? {
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        return path.split(separator: ":").map { "\($0)/\(name)" }.first(where: FileManager.default.isExecutableFile(atPath:))
+    }
+
+    @discardableResult
+    private static func run(_ tool: String, _ arguments: [String]) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        let output = Pipe()
+        let error = Pipe()
+        process.standardOutput = output
+        process.standardError = error
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let message = error.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw ToolFailure(description: String(decoding: message, as: UTF8.self))
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+    #endif
 }
