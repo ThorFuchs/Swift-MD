@@ -143,3 +143,22 @@ private let sample = """
     #expect(xml.contains("<footnote number=\"1\" label=\"n\">"))
     #expect(xml.contains("<html>&lt;b&gt;</html>"))
 }
+
+@Test func textWritersRefuseDeepNesting() throws {
+    func quotes(_ depth: Int) -> SemanticBlock {
+        depth == 0
+            ? SemanticBlock(.paragraph([.text("x")])) : SemanticBlock(.quote([quotes(depth - 1)]))
+    }
+    func emphasis(_ depth: Int) -> SemanticInline { depth == 0 ? .text("x") : .emphasis([emphasis(depth - 1)]) }
+    let shallow = SemanticDocument(source: "", blocks: [quotes(64)], footnotes: [], diagnostics: [])
+    #expect(throws: Never.self) { try PlainTextWriter().write(shallow) }
+    #expect(throws: Never.self) { try SemanticXMLWriter().write(shallow) }
+    let deepBlocks = SemanticDocument(source: "", blocks: [quotes(65)], footnotes: [], diagnostics: [])
+    let deepInlines = SemanticDocument(
+        source: "", blocks: [SemanticBlock(.paragraph([emphasis(65)]))], footnotes: [], diagnostics: [])
+    for document in [deepBlocks, deepInlines] {
+        #expect(throws: PlainTextError.nestingTooDeep) { try PlainTextWriter().write(document) }
+        #expect(throws: SemanticXMLError.nestingTooDeep) { try SemanticXMLWriter().write(document) }
+        #expect(throws: LaTeXError.nestingTooDeep) { try LaTeXWriter().write(document) }
+    }
+}

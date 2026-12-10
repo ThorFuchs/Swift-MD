@@ -3,12 +3,18 @@ import Foundation
 import SwiftGFM
 import SwiftMD
 
+/// Errors that stop the XML writer.
+public enum SemanticXMLError: Error, Sendable, Hashable {
+    /// Blocks or inlines nest more than 64 levels deep.
+    case nestingTooDeep
+}
+
 /// Writes a ``SemanticDocument`` as XML, one element per block and inline.
 ///
 /// The elements mirror ``SemanticBlockContent`` and ``SemanticInline`` in
 /// the namespace ``namespace``: `document` holds blocks, then `footnote`
 /// elements, then `diagnostic` elements. Blocks with source positions have
-/// `start` and `end` attributes, their UTF-8 byte offsets. Characters XML
+/// `source-start` and `source-end` attributes, their UTF-8 byte offsets. Characters XML
 /// cannot carry are replaced with U+FFFD and reported.
 public struct SemanticXMLWriter: Sendable {
     /// The XML namespace of every element.
@@ -19,8 +25,9 @@ public struct SemanticXMLWriter: Sendable {
 
     /// Writes a document.
     ///
-    /// - Throws: `CancellationError` if the task is cancelled.
+    /// - Throws: ``SemanticXMLError/nestingTooDeep``, or `CancellationError` if the task is cancelled.
     public func write(_ document: SemanticDocument) throws -> WriterOutput<String> {
+        guard !document.nests(deeperThan: 64) else { throw SemanticXMLError.nestingTooDeep }
         var renderer = XMLRenderer()
         var result = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<document xmlns=\"\(Self.namespace)\">\n"
         result += try renderer.blocks(document.blocks, indent: "  ")

@@ -3,6 +3,12 @@ import Foundation
 import SwiftGFM
 import SwiftMD
 
+/// Errors that stop the plain-text writer.
+public enum PlainTextError: Error, Sendable, Hashable {
+    /// Blocks or inlines nest more than 64 levels deep.
+    case nestingTooDeep
+}
+
 /// Line endings for text output.
 public enum LineEndings: String, Sendable, Hashable, CaseIterable {
     /// `\n`, as on macOS, Linux and the web.
@@ -37,8 +43,9 @@ public struct PlainTextWriter: Sendable {
 
     /// Writes a document.
     ///
-    /// - Throws: `CancellationError` if the task is cancelled.
+    /// - Throws: ``PlainTextError/nestingTooDeep``, or `CancellationError` if the task is cancelled.
     public func write(_ document: SemanticDocument) throws -> WriterOutput<String> {
+        guard !document.nests(deeperThan: 64) else { throw PlainTextError.nestingTooDeep }
         var renderer = PlainTextRenderer(width: width)
         var parts = [try renderer.blocks(document.blocks)]
         let footnotes = document.footnotes.filter { renderer.referenced.contains($0.number) }
