@@ -1,122 +1,207 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SwiftMD
+import SwiftMDHTML
 
-/// Narrow L00 packaging proof. Input must be a trusted static XHTML projection,
-/// with its references already rewritten to generated resource paths. This is
-/// not the production Markdown compiler, a sanitizer, or a general ZIP library.
-public enum EPUBWriter {
-    public enum SourcePolicy: Sendable { case readingOnly, includeSource }
-    public struct Entry: Sendable {
-        public let path: String
-        public let bytes: Data
-        fileprivate init(_ path: String, _ bytes: Data) { self.path = path; self.bytes = bytes }
-        fileprivate init(_ path: String, _ text: String) { self.init(path, Data(text.utf8)) }
-    }
+/// Why an EPUB could not be written.
+public enum EPUBError: Error, Sendable, Hashable {
+    /// The title is empty or the language is not a BCP 47 tag.
+    case invalidMetadata
+    /// The document nests deeper than the writer supports.
+    case nestingTooDeep
+    /// The package would exceed its size limit.
+    case tooLarge
+}
 
-    public static func entries(_ snapshot: PublicationSnapshot,
-                               sourcePolicy: SourcePolicy = .readingOnly) throws -> [Entry] {
-        guard !snapshot.hasUnresolvedMedia else { throw PublicationError.unresolvedMedia }
-        let m = snapshot.manifest
-        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        let container = xml + "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"EPUB/package.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>"
-        let title = XMLText.escape(m.title), language = XMLText.escape(m.language)
-        let date = ISO8601DateFormatter().string(from: m.modified)
-        // Metadata is explicit, not clock-dependent at packaging time.
-        guard date.range(of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", options: .regularExpression) != nil else {
-            throw PublicationError.invalidMetadata
-        }
-        let items = m.resources.filter { $0.role != .markdown }.sorted { $0.path < $1.path }
-        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
-        var metadata = "<dc:identifier id=\"pub-id\">urn:uuid:\(m.documentID.uuidString.lowercased())</dc:identifier><dc:title>\(title)</dc:title><dc:language>\(language)</dc:language><meta property=\"dcterms:modified\">\(date)</meta>"
-        if sourcePolicy == .includeSource {
-            guard let source = m.resources.first(where: { $0.id == m.sourceID }) else { throw PublicationError.invalidSource }
-            // Linked resources are outside the OPF manifest and spine.
-            metadata += "<link rel=\"alternate\" href=\"\(source.path)\" media-type=\"text/markdown\"/><link rel=\"record\" href=\"source/publication.json\" media-type=\"application/json\"/>"
-        }
-        let manifest = items.map { "<item id=\"\($0.itemID)\" href=\"\($0.path)\" media-type=\"\($0.role.mediaType)\"/>" }.joined()
-        var spine = "", toc = ""
-        for entry in m.spine {
-            guard let resource = byID[entry.resourceID] else { throw PublicationError.invalidSpine }
-            spine += "<itemref idref=\"\(resource.itemID)\"/>"
-            toc += "<li><a href=\"\(resource.path)\">\(XMLText.escape(entry.title))</a></li>"
-        }
-        if let headings = m.navigation, !headings.isEmpty {
-            // Flat navigation in source order for L00B; levels remain in the manifest and XHTML.
-            // The trusted compiler must establish that every target actually exists.
-            toc = ""
-            for heading in headings {
-                guard let resource = byID[heading.resourceID] else { throw PublicationError.invalidSpine }
-                toc += "<li><a href=\"\(resource.path)#\(heading.fragment)\">\(XMLText.escape(heading.title))</a></li>"
-            }
-        }
-        let opf = xml + "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"pub-id\" xml:lang=\"\(language)\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\(metadata)</metadata><manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\(manifest)</manifest><spine>\(spine)</spine></package>"
-        let nav = xml + "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"\(language)\" xml:lang=\"\(language)\"><head><title>\(title)</title></head><body><nav epub:type=\"toc\" id=\"toc\"><h1>Contents</h1><ol>\(toc)</ol></nav></body></html>"
-        var result = [Entry("mimetype", "application/epub+zip"), Entry("META-INF/container.xml", container), Entry("EPUB/package.opf", opf), Entry("EPUB/nav.xhtml", nav)]
-        for resource in items {
-            guard let bytes = snapshot.bytes(for: resource.id) else { throw PublicationError.invalidInventory }
-            result.append(Entry("EPUB/" + resource.path, bytes))
-        }
-        if sourcePolicy == .includeSource, let source = m.resources.first(where: { $0.id == m.sourceID }) {
-            result.append(Entry("EPUB/" + source.path, snapshot.sourceBytes))
-            result.append(Entry("EPUB/source/publication.json", try m.encoded()))
-        }
-        return result
-    }
+/// The publication's metadata.
+public struct EPUBMetadata: Sendable, Hashable {
+    /// The title.
+    public var title: String
+    /// The BCP 47 language of the text, such as `en` or `de-CH`.
+    public var language: String
+    /// A unique, stable identifier, such as `urn:uuid:…`; keep it across editions of the same document.
+    public var identifier: String
+    /// When the publication was last changed.
+    public var modified: Date
+    /// The author, if any.
+    public var author: String?
 
-    public static func write(_ snapshot: PublicationSnapshot,
-                             sourcePolicy: SourcePolicy = .readingOnly) throws -> Data {
-        try storeZIP(entries(snapshot, sourcePolicy: sourcePolicy))
-    }
-
-    /// Stored ZIP32, adapted from the existing RhoeLanguage-Spec zipStore design.
-    /// OCF mimetype is first and uncompressed, no extras. No Process/temp tree.
-    /// Narrow bounded output only; deliberately no general archive input API.
-    private static func storeZIP(_ entries: [Entry]) throws -> Data {
-        guard entries.count <= 520, entries.first?.path == "mimetype" else { throw PublicationError.budget }
-        var output = Data(), directory = Data(), names = Set<String>()
-        for entry in entries {
-            let name = Data(entry.path.utf8), bytes = entry.bytes
-            guard !name.isEmpty, name.count <= 255,
-                  entry.path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
-                  entry.path.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 47, 95].contains($0) }),
-                  names.insert(entry.path).inserted else { throw PublicationError.invalidInventory }
-            guard bytes.count <= 64 * 1024 * 1024,
-                  output.count + bytes.count + directory.count + 512 <= 80 * 1024 * 1024 else { throw PublicationError.budget }
-            let size = UInt32(bytes.count), offset = UInt32(output.count), crc = crc32(bytes)
-            let nameLength = UInt16(name.count)
-            output.u32(0x04034b50); output.u16(20); output.u16(0x800); output.u16(0)
-            output.u16(0); output.u16(33); output.u32(crc); output.u32(size); output.u32(size)
-            output.u16(nameLength); output.u16(0); output.append(name); output.append(bytes)
-            directory.u32(0x02014b50); directory.u16(20); directory.u16(20); directory.u16(0x800); directory.u16(0)
-            directory.u16(0); directory.u16(33); directory.u32(crc); directory.u32(size); directory.u32(size)
-            directory.u16(nameLength); directory.u16(0); directory.u16(0); directory.u16(0); directory.u16(0)
-            directory.u32(0); directory.u32(offset); directory.append(name)
-        }
-        let centralOffset = UInt32(output.count), centralSize = UInt32(directory.count), count = UInt16(entries.count)
-        output.append(directory)
-        output.u32(0x06054b50); output.u16(0); output.u16(0); output.u16(count); output.u16(count)
-        output.u32(centralSize); output.u32(centralOffset); output.u16(0)
-        return output
-    }
-
-    private static let crcTable: [UInt32] = (0..<256).map { value in
-        var c = UInt32(value)
-        for _ in 0..<8 { c = c & 1 == 1 ? (c >> 1) ^ 0xedb88320 : c >> 1 }
-        return c
-    }
-
-    private static func crc32(_ bytes: Data) -> UInt32 {
-        var crc: UInt32 = 0xffffffff
-        for byte in bytes { crc = (crc >> 8) ^ crcTable[Int((crc ^ UInt32(byte)) & 255)] }
-        return crc ^ 0xffffffff
+    /// Creates metadata.
+    public init(title: String, language: String, identifier: String, modified: Date, author: String? = nil) {
+        self.title = title
+        self.language = language
+        self.identifier = identifier
+        self.modified = modified
+        self.author = author
     }
 }
 
-private extension Data {
-    mutating func u16(_ value: UInt16) {
-        append(UInt8(truncatingIfNeeded: value)); append(UInt8(truncatingIfNeeded: value >> 8))
+/// Settings for EPUB output.
+public struct EPUBOptions: Sendable {
+    /// Settings for the content document; resource linking is set by the writer.
+    public var html: HTMLOptions
+    /// Trusted CSS for the content.
+    public var stylesheet: String
+    /// Whether the Markdown source is added as a linked, non-reading resource.
+    public var includesSource: Bool
+
+    /// Creates options.
+    public init(html: HTMLOptions = HTMLOptions(), stylesheet: String = EPUBWriter.defaultStylesheet,
+                includesSource: Bool = false) {
+        self.html = html
+        self.stylesheet = stylesheet
+        self.includesSource = includesSource
     }
-    mutating func u32(_ value: UInt32) {
-        u16(UInt16(truncatingIfNeeded: value)); u16(UInt16(truncatingIfNeeded: value >> 16))
+}
+
+/// Writes a ``SemanticDocument`` as an EPUB 3.3 publication.
+///
+/// The content is one XHTML document from ``HTMLWriter``, with a navigation
+/// document built from the headings. Pictures from the ``ArtifactStore`` are
+/// stored in the package; nothing refers to a remote resource. The output is
+/// deterministic for the same metadata.
+public struct EPUBWriter: Sendable {
+    /// A reflowable stylesheet that leaves fonts and colors to the reading system.
+    public static let defaultStylesheet = """
+        body { line-height: 1.5; }
+        h1, h2, h3, h4, h5, h6 { line-height: 1.2; margin-top: 1.4em; page-break-after: avoid; }
+        pre { white-space: pre-wrap; overflow-wrap: break-word; padding: 0.6em; border: 1px solid #8888; }
+        code { font-family: monospace; }
+        blockquote { margin-left: 0; padding-left: 1em; border-left: 0.2em solid #8888; }
+        table { border-collapse: collapse; } th, td { border: 1px solid #8888; padding: 0.3em 0.6em; }
+        img { max-width: 100%; height: auto; }
+        figure.diagram, .math.display { margin: 1em 0; text-align: center; }
+        .markdown-alert { margin: 1em 0; padding-left: 1em; border-left: 0.25em solid #0969da; }
+        .markdown-alert-title { font-weight: bold; }
+        .contains-task-list { list-style: none; }
+        .missing-image { font-style: italic; }
+        .footnotes { margin-top: 2em; font-size: 0.9em; }
+        """
+
+    /// The settings used for every publication.
+    public let options: EPUBOptions
+
+    /// Creates a writer.
+    public init(options: EPUBOptions = EPUBOptions()) {
+        self.options = options
+    }
+
+    /// Writes a publication.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - metadata: The title, language, identifier and dates.
+    ///   - artifacts: Rendered math and diagrams and loaded images.
+    /// - Returns: The `.epub` bytes and diagnostics.
+    /// - Throws: ``EPUBError``, or `CancellationError` if the task is cancelled.
+    public func write(_ document: SemanticDocument, metadata: EPUBMetadata, artifacts: ArtifactStore = .empty) throws
+        -> WriterOutput<Data>
+    {
+        let title = metadata.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, XMLText.isValid(title), XMLText.isValid(metadata.identifier),
+              !metadata.identifier.isEmpty, metadata.author.map(XMLText.isValid) ?? true,
+              metadata.language.range(of: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", options: .regularExpression) != nil
+        else { throw EPUBError.invalidMetadata }
+
+        var html = options.html
+        html.resourceLinking = .files(prefix: "images/")
+        let body: WriterOutput<HTMLBody>
+        do {
+            body = try HTMLWriter(options: html).body(document, artifacts: artifacts)
+        } catch HTMLError.nestingTooDeep {
+            throw EPUBError.nestingTooDeep
+        }
+        let language = XMLText.escape(metadata.language)
+        let escapedTitle = XMLText.escape(title)
+        let content = Self.header + "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\""
+            + " xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"\(language)\" xml:lang=\"\(language)\">\n"
+            + "<head>\n<meta charset=\"utf-8\"/>\n<title>\(escapedTitle)</title>\n"
+            + "<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body>\n"
+            + body.value.html + "\n</body>\n</html>\n"
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        let modified = formatter.string(from: metadata.modified)
+        // Text escaped by the writer can never contain `<math`, so only MathML artifacts can.
+        let mathML = content.contains("<math") ? " properties=\"mathml\"" : ""
+        var manifest = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+            + "<item id=\"content\" href=\"content.xhtml\" media-type=\"application/xhtml+xml\"\(mathML)/>"
+            + "<item id=\"style\" href=\"style.css\" media-type=\"text/css\"/>"
+        for (index, resource) in body.value.resources.enumerated() {
+            manifest += "<item id=\"image-\(index + 1)\" href=\"images/\(resource.name)\""
+                + " media-type=\"\(resource.format.rawValue)\"/>"
+        }
+        var metadataXML = "<dc:identifier id=\"publication-id\">\(XMLText.escape(metadata.identifier))</dc:identifier>"
+            + "<dc:title>\(escapedTitle)</dc:title><dc:language>\(language)</dc:language>"
+            + (metadata.author.map { "<dc:creator>\(XMLText.escape($0))</dc:creator>" } ?? "")
+            + "<meta property=\"dcterms:modified\">\(modified)</meta>"
+            + "<meta name=\"generator\" content=\"Swift-MD\"/>"
+        if options.includesSource {
+            // A linked resource is part of the package but not of the reading order.
+            metadataXML += "<link rel=\"alternate\" href=\"source.md\" media-type=\"text/markdown\"/>"
+        }
+        let package = Self.header + "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\""
+            + " unique-identifier=\"publication-id\" xml:lang=\"\(language)\">"
+            + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\(metadataXML)</metadata>"
+            + "<manifest>\(manifest)</manifest><spine><itemref idref=\"content\"/></spine></package>\n"
+        let navigation = Self.header + "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\""
+            + " xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"\(language)\" xml:lang=\"\(language)\">\n"
+            + "<head>\n<meta charset=\"utf-8\"/>\n<title>\(escapedTitle)</title>\n</head>\n<body>\n"
+            + "<nav epub:type=\"toc\" id=\"toc\">\n<h1>\(escapedTitle)</h1>\n"
+            + Self.outline(document.headings, title: escapedTitle) + "\n</nav>\n</body>\n</html>\n"
+        let container = Self.header
+            + "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+            + "<rootfile full-path=\"EPUB/package.opf\" media-type=\"application/oebps-package+xml\"/>"
+            + "</rootfiles></container>\n"
+
+        var entries: [(name: String, data: Data)] = [
+            ("mimetype", Data("application/epub+zip".utf8)), ("META-INF/container.xml", Data(container.utf8)),
+            ("EPUB/package.opf", Data(package.utf8)), ("EPUB/nav.xhtml", Data(navigation.utf8)),
+            ("EPUB/content.xhtml", Data(content.utf8)), ("EPUB/style.css", Data(options.stylesheet.utf8)),
+        ]
+        entries += body.value.resources.map { ("EPUB/images/" + $0.name, $0.data) }
+        if options.includesSource { entries.append(("EPUB/source.md", Data(document.source.utf8))) }
+        let data: Data
+        do {
+            data = try StoredZIPArchive.encode(entries)
+        } catch StoredZIPArchive.Failure.tooLarge {
+            throw EPUBError.tooLarge
+        }
+        return WriterOutput(value: data, diagnostics: body.diagnostics)
+    }
+
+    private static let header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+
+    /// The headings as nested lists; a reader needs at least one entry.
+    private static func outline(_ headings: [SemanticHeading], title: String) -> String {
+        let entries = headings.filter { !$0.anchor.isEmpty }
+        guard !entries.isEmpty else { return "<ol><li><a href=\"content.xhtml\">\(title)</a></li></ol>" }
+        var result = ""
+        // The levels of the open lists; a deeper heading opens a list inside the previous entry.
+        var levels: [Int] = []
+        for heading in entries {
+            if let last = levels.last, heading.level > last {
+                result += "\n<ol>"
+                levels.append(heading.level)
+            } else {
+                while let last = levels.last, heading.level < last, levels.count > 1 {
+                    result += "</li>\n</ol>"
+                    levels.removeLast()
+                }
+                if levels.isEmpty {
+                    result += "<ol>"
+                    levels.append(heading.level)
+                } else {
+                    result += "</li>"
+                }
+            }
+            let text = heading.text.isEmpty ? heading.anchor : heading.text
+            result += "\n<li><a href=\"content.xhtml#\(XMLText.escape(heading.anchor))\">"
+                + "\(XMLText.escape(XMLText.sanitize(text).text))</a>"
+        }
+        result += "</li>"
+        for _ in levels.dropFirst() { result += "\n</ol></li>" }
+        return result + "\n</ol>"
     }
 }

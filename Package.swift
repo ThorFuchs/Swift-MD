@@ -16,16 +16,12 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", from: "1.3.0"),
-        .package(url: "https://github.com/apple/swift-crypto.git", from: "4.2.0"),
     ],
     targets: [
         .target(name: "SwiftMD", dependencies: [.product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDHTML", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDTypst", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
-        .target(name: "SwiftMDEPUB", dependencies: [
-            .product(name: "SwiftGFM", package: "Swift-GFM"),
-            .product(name: "Crypto", package: "swift-crypto"),
-        ]),
+        .target(name: "SwiftMDEPUB", dependencies: ["SwiftMD", "SwiftMDHTML"]),
         .target(name: "SwiftMDODT", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDDOCX", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDExport"),
@@ -33,7 +29,7 @@ let package = Package(
         .testTarget(name: "SwiftMDTests", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .testTarget(name: "SwiftMDHTMLTests", dependencies: ["SwiftMDHTML", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDTypstTests", dependencies: ["SwiftMDTypst", "SwiftMD", "SwiftMDTestSupport"]),
-        .testTarget(name: "SwiftMDEPUBTests", dependencies: ["SwiftMDEPUB"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "SwiftMDEPUBTests", dependencies: ["SwiftMDEPUB", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDODTTests", dependencies: ["SwiftMDODT", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDDOCXTests", dependencies: ["SwiftMDDOCX", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDExportTests", dependencies: ["SwiftMDExport"]),

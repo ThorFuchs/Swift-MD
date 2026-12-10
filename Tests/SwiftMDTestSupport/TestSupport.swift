@@ -109,6 +109,26 @@ public enum TestSupport {
         #endif
     }
 
+    /// Checks an EPUB with the W3C `epubcheck` command, or returns false when
+    /// it is not installed.
+    ///
+    /// - Throws: ``ToolFailure`` with the report when the publication has errors or warnings.
+    public static func epubCheck(_ data: Data) throws -> Bool {
+        #if os(macOS) || os(Linux)
+        guard let epubcheck = executable("epubcheck") else { return false }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("book.epub")
+        try data.write(to: file)
+        let report = try run(epubcheck, [file.path, "--failonwarnings"])
+        guard report.contains("No errors or warnings detected") else { throw ToolFailure(description: report) }
+        return true
+        #else
+        return false
+        #endif
+    }
+
     /// A command-line tool that failed, with its error output.
     public struct ToolFailure: Error, CustomStringConvertible {
         public let description: String
@@ -134,7 +154,7 @@ public enum TestSupport {
         let message = error.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw ToolFailure(description: String(decoding: message, as: UTF8.self))
+            throw ToolFailure(description: String(decoding: data + message, as: UTF8.self))
         }
         return String(decoding: data, as: UTF8.self)
     }
