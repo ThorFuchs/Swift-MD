@@ -1,35 +1,55 @@
 # ``SwiftMD``
 
-Compile Markdown to HTML with the pinned SwiftGFM and cmark-gfm backend.
+Turn Markdown into a semantic document that format writers can read.
 
 ## Overview
 
-SwiftMD's core provides a synchronous Swift interface to SwiftGFM's C-backed
-Markdown renderer. With the same configuration it returns precisely the same
-HTML bytes as SwiftGFM. It requires neither Node nor a browser.
+SwiftMD parses Markdown with Swift-GFM and projects the syntax tree into a
+``SemanticDocument``: blocks, inlines and footnotes in a form that every output
+format can read the same way. The writer products of the package — HTML, EPUB,
+Typst, DOCX, ODT, LaTeX, plain text and XML — all start from it.
 
 ```swift
 import SwiftMD
 
-let result = try MarkdownCompiler().render("# Hello, SwiftMD\n")
-print(result.html)
+let document = try SemanticDocument(markdown: "# Hello\n\nInline $x^2$.\n")
+print(document.headings.map(\.text))   // ["Hello"]
+print(document.artifactRequests)       // [.math(tex: "x^2", display: false)]
 ```
 
-Optional adapters add Swift syntax highlighting, KaTeX MathML, Pele SVG and
-an experimental editable DOCX projection. Apple platforms use JavaScriptCore
-for KaTeX and Pele; Linux uses a configured local Node process. The resulting
-HTML needs no client-side JavaScript to display MathML or SVG.
+Formulas, diagrams and images are not rendered here. The document lists them
+as ``ArtifactRequest`` values; the host renders or loads them and passes the
+results to a writer in an ``ArtifactStore``.
 
 ## Topics
 
 ### Guides
 
 - <doc:GettingStarted>
-- <doc:Extensions>
-- <doc:ExampleGallery>
 - <doc:Security>
 
-### Core API
+### Document
 
-- ``MarkdownCompiler``
-- ``MarkdownResult``
+- ``SemanticDocument``
+- ``SemanticBlock``
+- ``SemanticBlockContent``
+- ``SemanticInline``
+- ``SemanticListMarker``
+- ``SemanticListItem``
+- ``SemanticTableRow``
+- ``SemanticFootnote``
+- ``SemanticHeading``
+- ``SemanticProjectionError``
+
+### Artifacts
+
+- ``ArtifactRequest``
+- ``Artifact``
+- ``ArtifactSize``
+- ``ArtifactStore``
+
+### Writer support
+
+- ``WriterOutput``
+- ``SemanticDiagnostic``
+- ``StoredZIPArchive``

@@ -18,7 +18,7 @@ trap 'rm -rf "$temp"' EXIT HUP INT TERM
 cp "$symbol" "$temp/SwiftMD.symbols.json"
 set -- convert Sources/SwiftMD/SwiftMD.docc --additional-symbol-graph-dir "$temp" \
   --fallback-display-name SwiftMD --fallback-bundle-identifier io.github.thorfuchs.swift-md \
-  --fallback-bundle-version 0.1.0 --output-path "$output" --warnings-as-errors
+  --fallback-bundle-version 2.0.0 --output-path "$output" --warnings-as-errors
 if [ -n "$base" ]; then
   set -- "$@" --transform-for-static-hosting --hosting-base-path "$base"
 fi

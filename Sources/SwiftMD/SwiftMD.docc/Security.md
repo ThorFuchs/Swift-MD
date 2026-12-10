@@ -1,17 +1,27 @@
-# Security and resource boundaries
+# Security
 
-Markdown, code, TeX and diagram source may be untrusted. Neither SwiftGFM HTML
-nor the optional block profile is a general-purpose sanitizer. Enabling raw
-HTML is an explicit trust decision. Since the block profile operates on HTML,
-author-written matching `pre > code` elements can also be processed.
+Treat Markdown as untrusted input. The writers are built for that:
 
-Third-party renderer HTML is trusted. Pele SVG is checked against a restrictive
-fail-closed allowlist before byte-preserving insertion, but this is not an
-independent audit or a general SVG sanitizer. Host HTML, CSS and the page-unique
-SVG prefix are separate trust boundaries.
+- Text is escaped for each format, and characters a format cannot hold are
+  replaced and reported.
+- Raw HTML from the Markdown is never inserted. HTML writes it as code or
+  leaves it out; other formats write it as text.
+- Only `http`, `https` and `mailto` links, and links to headings in the
+  document, stay active.
+- No writer opens files, follows URLs or runs code. Images reach a writer only
+  as artifacts the host supplies.
+- LaTeX output passes math through only without commands that reach outside
+  the document. Compile it without shell escape anyway.
+- Projection and writers limit nesting depth, and packages and pages have size
+  limits.
 
-Node adapters limit input and check output size after process exit. They do not
-themselves impose a hard execution deadline or aggregate memory limit. Optional
-Linux supervised and systemd workers provide documented additional controls;
-they require host-specific validation and are not complete security sandboxes.
-See `Documentation/PROCESS_ISOLATION.md` in the repository for exact limits.
+Some inputs are trusted by design, because they come from the host:
+
+- artifact data, which is copied into packages as it is;
+- MathML artifacts and the HTML returned by an `HTMLOptions.codeHighlighter`,
+  which HTML inserts without escaping;
+- Typst math returned by a `TypstWriter.MathConverter`;
+- stylesheets and metadata.
+
+Swift-MD does not check that artifact data is a valid image. Render and decode
+pictures in the host, where a failure can be handled.

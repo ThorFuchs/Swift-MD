@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.0.0
+
+Swift-MD is now one package of format writers built on one semantic document.
+It no longer renders math or diagrams and no longer runs JavaScript: the host
+renders them, for example with Swift-KaTeX and Swift-Mermaid, and passes the
+results as artifacts. The package depends only on Swift-GFM 1.3.0.
+
+### Added
+
+- `SemanticDocument`, a projection of the Swift-GFM syntax tree with headings
+  and anchors, alerts, task items, footnotes, math, diagrams and source byte
+  ranges.
+- `ArtifactRequest`, `Artifact` and `ArtifactStore` for formulas, diagrams and
+  images the host supplies.
+- `SemanticDiagnostic` and `WriterOutput`: writers degrade readably and report
+  each fallback instead of failing.
+- New writers: `HTMLWriter` (fragments, and pages as HTML, Web Archive, MHTML
+  or WARC), `LaTeXWriter`, `PlainTextWriter` and `SemanticXMLWriter`.
+- Rebuilt writers on the semantic document: `EPUBWriter`, `TypstWriter`,
+  `DOCXWriter` and `ODTWriter`. They now write footnotes, task lists, alerts,
+  internal links and pictures.
+
+### Removed
+
+- `MarkdownCompiler` and the HTML-only 1.x core.
+- The adapter mirror (Swift-MD-Adapters): `SwiftMDBundled`,
+  `SwiftMDIntegrated`, the KaTeX and Pele adapters, the Node workers and the
+  command-line tool.
+- The 1.x exporters and their models: `DOCXExporter`, `DOCXStyle`,
+  `ODTExporter`, `TypstASTExporter`, `EPUBExporter`, `PublicationCompiler`,
+  `WebPageExport`, `ExportTextOutput` and `ExportPackageZIP`.
+
+### Migrating from 1.x
+
+| 1.x | 2.0 |
+| --- | --- |
+| `MarkdownCompiler().render(markdown).html` | `HTMLWriter().body(SemanticDocument(markdown: markdown)).value.html` |
+| `SwiftMDIntegrated.render(...)` | Render `document.artifactRequests` in the host, then use `HTMLWriter` |
+| `DOCXExporter().render(markdown, style:)` | `DOCXWriter(options:).write(document, title:artifacts:)` |
+| `ODTExporter().render(markdown, ...)` | `ODTWriter(options:).write(document, title:artifacts:)` |
+| `TypstASTExporter(trustedMathRenderer:)` | `TypstWriter(mathConverter:)`; heading labels are the heading anchors |
+| `EPUBExporter`, `PublicationCompiler` | `EPUBWriter(options:).write(document, metadata:artifacts:)` |
+| `WebPageExport` | `HTMLWriter().page(document, ..., container:)` |
+| `ExportTextOutput` | `LineEndings` and `LaTeXDocument.article(title:paper:)` in `SwiftMDText` |
+| `ExportPackageZIP` | `StoredZIPArchive.encode(_:)` |
+| `MarkdownEngine.render(as: .latex / .plainText / .xml)` | `LaTeXWriter`, `PlainTextWriter`, `SemanticXMLWriter` |
+
+Highlighting is a closure, `HTMLOptions.codeHighlighter`, so the host can use
+Swift-Highlight without Swift-MD depending on it.
+
 ## 1.1.0
 
 SwiftGFM 1.1.0 supplies opt-in Markdown mathematics. Set `recognizeMath: true`

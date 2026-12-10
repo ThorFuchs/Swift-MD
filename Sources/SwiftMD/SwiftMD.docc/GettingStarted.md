@@ -1,50 +1,57 @@
 # Getting started
 
-Add the core product with Swift Package Manager:
+Parse Markdown, supply rendered artifacts and write a format.
+
+## Add the package
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "1.1.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "2.0.0")
 ```
 
-Add `.product(name: "SwiftMD", package: "Swift-MD")` to a target, then:
+Add `SwiftMD` and the writer products you need, such as `SwiftMDHTML`, to your
+target.
+
+## Parse
+
+``SemanticDocument/init(markdown:profile:options:)`` parses with Swift-GFM's
+`viewMarkdownV1` profile by default: GFM, footnotes, source positions and math
+with per-formula recovery. To use another profile, or a document you parsed
+already, use ``SemanticDocument/init(_:options:)``.
+
+``SemanticDocument/Options`` chooses which fence languages are math (`math`)
+and which are diagrams (`mermaid`), and how deep the tree may nest.
+
+## Supply artifacts
+
+``SemanticDocument/artifactRequests`` lists each formula, diagram and image
+once. Render or load what you can and add it to an ``ArtifactStore``:
 
 ```swift
-import SwiftMD
-
-let result = try MarkdownCompiler().render("# Hello\n")
-print(result.html) // <h1>Hello</h1>
+var artifacts = ArtifactStore()
+for request in document.artifactRequests {
+    if case .math(let tex, let display) = request {
+        let svg = try renderFormula(tex, display: display)  // the host's renderer
+        artifacts.add(Artifact(data: svg, format: .svg, size: svgSize, baseline: svgBaseline),
+                      for: request)
+    }
+}
 ```
 
-Core uses SwiftGFM's default GFM configuration. For other options import
-SwiftGFM and supply a `MarkdownConfiguration` to the compiler. Rendering
-errors throw; baseline diagnostics are empty. Raw HTML and unsafe URLs are
-controlled by that configuration, and the output is not sanitized.
+An ``Artifact`` can carry its size in points and, for inline formulas, the
+distance from its bottom edge to the text baseline. A request may have several
+artifacts in different formats; each writer picks the first one it supports.
 
-## Add the renderers
-
-The optional products are distributed in the generated, read-only adapter
-mirror. Add the mirror alongside Core:
+## Write
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MD-Adapters.git", from: "1.2.0")
+import SwiftMDHTML
+
+let output = try HTMLWriter().page(document, title: "Notes", artifacts: artifacts)
+try output.value.write(to: url)
+for diagnostic in output.diagnostics {
+    print(diagnostic.code.rawValue, diagnostic.fallback?.rawValue ?? "", diagnostic.message)
+}
 ```
 
-Add `.product(name: "SwiftMDBundled", package: "Swift-MD-Adapters")` to your
-target. The integrated API combines syntax highlighting, KaTeX and Pele:
-
-```swift
-import SwiftMDBundled
-
-let result = try SwiftMDIntegrated.render(
-    "Inline $x^2$ and a diagram:\n\n```mermaid\nflowchart LR\nA-->B\n```\n",
-    svgPrefix: "unique-page-id",
-    recognizeMath: true
-)
-print(result.html)
-for diagnostic in result.diagnostics { print(diagnostic.message) }
-```
-
-On Linux, also pass `nodeExecutable` with a trusted absolute path to Node.
-Apple platforms use JavaScriptCore. Each independently rendered fragment on
-the same page needs a distinct SVG prefix. See <doc:Extensions> for supported
-syntax and trust boundaries, and <doc:ExampleGallery> for real outputs.
+Missing artifacts never stop a writer. The formula, diagram or image is
+written as source or text and reported in ``WriterOutput/diagnostics``.
