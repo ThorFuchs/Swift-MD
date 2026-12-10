@@ -22,8 +22,10 @@ public struct SemanticDocument: Sendable, Hashable {
     public let diagnostics: [SemanticDiagnostic]
 
     /// Creates a document from already projected parts.
-    public init(source: String, blocks: [SemanticBlock], footnotes: [SemanticFootnote],
-                diagnostics: [SemanticDiagnostic] = []) {
+    public init(
+        source: String, blocks: [SemanticBlock], footnotes: [SemanticFootnote],
+        diagnostics: [SemanticDiagnostic] = []
+    ) {
         self.source = source
         self.blocks = blocks
         self.footnotes = footnotes
@@ -59,14 +61,16 @@ public struct SemanticDocument: Sendable, Hashable {
                 case .quote(let children), .alert(_, let children): visit(children)
                 case .math(let tex): add(.math(tex: tex, display: true))
                 case .diagram(let language, let source): add(.diagram(language: language, source: source))
-                case .list(_, _, let items): items.forEach { visit($0.blocks) }
-                case .table(_, let rows): rows.forEach { $0.cells.forEach(visit) }
+                case .list(_, _, let items):
+                    for item in items { visit(item.blocks) }
+                case .table(_, let rows):
+                    for row in rows { for cell in row.cells { visit(cell) } }
                 case .code, .rule, .html: break
                 }
             }
         }
         visit(blocks)
-        footnotes.forEach { visit($0.blocks) }
+        for footnote in footnotes { visit(footnote.blocks) }
         return result
     }
 
@@ -79,7 +83,8 @@ public struct SemanticDocument: Sendable, Hashable {
                 case .heading(let level, let anchor, let inlines):
                     result.append(SemanticHeading(level: level, anchor: anchor, text: inlines.plainText))
                 case .quote(let children), .alert(_, let children): visit(children)
-                case .list(_, _, let items): items.forEach { visit($0.blocks) }
+                case .list(_, _, let items):
+                    for item in items { visit(item.blocks) }
                 default: break
                 }
             }

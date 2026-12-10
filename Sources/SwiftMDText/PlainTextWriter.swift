@@ -51,8 +51,9 @@ public struct PlainTextWriter: Sendable {
             parts.append("---\n\n" + notes.joined(separator: "\n\n"))
         }
         let text = parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return WriterOutput(value: lineEndings.apply(to: text.isEmpty ? "" : text + "\n"),
-                            diagnostics: document.diagnostics)
+        return WriterOutput(
+            value: lineEndings.apply(to: text.isEmpty ? "" : text + "\n"),
+            diagnostics: document.diagnostics)
     }
 }
 
@@ -104,9 +105,10 @@ private struct PlainTextRenderer {
                         label = "\(start + index)\(delimiter == .parenthesis ? ")" : ".") "
                     }
                     if let task = item.task { label += task ? "[x] " : "[ ] " }
-                    let body = try nested(item.blocks, first: label,
-                                          rest: String(repeating: " ", count: label.count), width: label.count,
-                                          tight: tight)
+                    let body = try nested(
+                        item.blocks, first: label,
+                        rest: String(repeating: " ", count: label.count), width: label.count,
+                        tight: tight)
                     lines.append(body)
                 }
                 parts.append(lines.joined(separator: tight ? "\n" : "\n\n"))
@@ -121,8 +123,10 @@ private struct PlainTextRenderer {
         return parts.joined(separator: tight ? "\n" : "\n\n")
     }
 
-    private mutating func nested(_ blocks: [SemanticBlock], first: String, rest: String, width: Int,
-                                 tight: Bool = false) throws
+    private mutating func nested(
+        _ blocks: [SemanticBlock], first: String, rest: String, width: Int,
+        tight: Bool = false
+    ) throws
         -> String
     {
         indentation += width
@@ -144,8 +148,9 @@ private struct PlainTextRenderer {
             let alignment = column < alignments.count ? alignments[column] : .none
             switch alignment {
             case .right: return String(repeating: " ", count: space) + value
-            case .center: return String(repeating: " ", count: space / 2) + value
-                + String(repeating: " ", count: space - space / 2)
+            case .center:
+                return String(repeating: " ", count: space / 2) + value
+                    + String(repeating: " ", count: space - space / 2)
             default: return value + String(repeating: " ", count: space)
             }
         }

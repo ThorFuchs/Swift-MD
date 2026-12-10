@@ -32,7 +32,15 @@ import Testing
 
 @Test func alertsDropTheirMarker() throws {
     let document = try SemanticDocument(markdown: "> [!WARNING]\n> Back up *first*.\n\n> [!TIP]\n\n> plain\n")
-    #expect(document.blocks[0].content == .alert(.warning, [SemanticBlock(.paragraph([.text("Back up "), .emphasis([.text("first")]), .text(".")]), byteRange: document.blocks[0].contentFirstRange)]))
+    #expect(
+        document.blocks[0].content
+            == .alert(
+                .warning,
+                [
+                    SemanticBlock(
+                        .paragraph([.text("Back up "), .emphasis([.text("first")]), .text(".")]),
+                        byteRange: document.blocks[0].contentFirstRange)
+                ]))
     #expect(document.blocks[1].content == .alert(.tip, []))
     guard case .quote = document.blocks[2].content else {
         Issue.record("expected a plain quote")
@@ -41,7 +49,8 @@ import Testing
 }
 
 @Test func mathFencesAndDiagrams() throws {
-    let source = "Inline $x^2$.\n\n$$\n\\int f\n$$\n\n```math\na+b\n```\n\n```Mermaid\ngraph TD\n```\n\n```swift\nlet x = 1\n```\n"
+    let source =
+        "Inline $x^2$.\n\n$$\n\\int f\n$$\n\n```math\na+b\n```\n\n```Mermaid\ngraph TD\n```\n\n```swift\nlet x = 1\n```\n"
     let document = try SemanticDocument(markdown: source)
     let contents = document.blocks.map(\.content)
     #expect(contents[0] == .paragraph([.text("Inline "), .math(tex: "x^2"), .text(".")]))
@@ -67,7 +76,8 @@ import Testing
             ]))
     #expect(document.footnotes.map(\.label) == ["b", "a", "c"])
     #expect(document.footnotes.map(\.number) == [1, 2, 3])
-    #expect(document.footnotes[1].blocks.first?.content == .paragraph([.text("Alpha"), .footnoteReference(3), .text(".")]))
+    #expect(
+        document.footnotes[1].blocks.first?.content == .paragraph([.text("Alpha"), .footnoteReference(3), .text(".")]))
 }
 
 @Test func listsTasksTablesImagesAndHTML() throws {

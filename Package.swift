@@ -16,7 +16,7 @@ let package = Package(
         .library(name: "SwiftMDExport", targets: ["SwiftMDExport"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", from: "1.3.0"),
+        .package(url: "https://github.com/ThorFuchs/Swift-GFM.git", from: "1.3.0")
     ],
     targets: [
         .target(name: "SwiftMD", dependencies: [.product(name: "SwiftGFM", package: "Swift-GFM")]),
@@ -35,7 +35,8 @@ let package = Package(
         .testTarget(name: "SwiftMDODTTests", dependencies: ["SwiftMDODT", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDDOCXTests", dependencies: ["SwiftMDDOCX", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDTextTests", dependencies: ["SwiftMDText", "SwiftMD", "SwiftMDTestSupport"]),
-        .testTarget(name: "SwiftMDExportTests", dependencies: ["SwiftMDExport", "SwiftMDHTML", "SwiftMD", "SwiftMDTestSupport"]),
+        .testTarget(
+            name: "SwiftMDExportTests", dependencies: ["SwiftMDExport", "SwiftMDHTML", "SwiftMD", "SwiftMDTestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

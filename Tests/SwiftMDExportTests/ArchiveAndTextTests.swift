@@ -35,7 +35,9 @@ import Testing
     var artifacts = ArtifactStore()
     artifacts.add(Artifact(data: TestSupport.png, format: .png), for: .image(destination: "a.png"))
     let document = try SemanticDocument(markdown: "# Grüße 🦊\n\n![a](a.png)\n")
-    let containers: [(HTMLContainer, GeneratedArchiveKind)] = [(.webArchive, .webArchive), (.mhtml, .mhtml), (.warc, .warc)]
+    let containers: [(HTMLContainer, GeneratedArchiveKind)] = [
+        (.webArchive, .webArchive), (.mhtml, .mhtml), (.warc, .warc),
+    ]
     for (container, kind) in containers {
         let bytes = try HTMLWriter().page(document, title: "T", artifacts: artifacts, container: container).value
         let inventory = try GeneratedArchiveInventory.inspect(bytes, kind: kind)

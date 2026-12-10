@@ -4,7 +4,9 @@ import Foundation
 /// One-based page selection; range strings normalize to ascending unique pages.
 /// Bound expansion before allocating. Never silently clamp invalid requests.
 public enum ExportPageSelection: Equatable, Sendable {
-    case all, single(Int), ranges(String)
+    case all
+    case single(Int)
+    case ranges(String)
     public enum Failure: LocalizedError, Equatable, Sendable {
         case invalidSyntax, outOfBounds, tooManyPages
         public var errorDescription: String? {
@@ -35,7 +37,8 @@ public enum ExportPageSelection: Equatable, Sendable {
                 func number(_ token: Substring) throws -> Int {
                     let value = token.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }),
-                          let n = Int(value) else { throw Failure.invalidSyntax }
+                        let n = Int(value)
+                    else { throw Failure.invalidSyntax }
                     guard (1...pageCount).contains(n) else { throw Failure.outOfBounds }
                     return n
                 }
@@ -61,7 +64,7 @@ public struct ExportBitmapDimensions: Equatable, Sendable {
     public var rgbaBytes: Int { pixels * 4 }
 
     public init(widthPoints: Double, heightPoints: Double, rotation: Int, dpi: Int) throws {
-        guard [72,144,300,600].contains(dpi), [0,90,180,270].contains(rotation) else {
+        guard [72, 144, 300, 600].contains(dpi), [0, 90, 180, 270].contains(rotation) else {
             throw ExportPageSelection.Failure.invalidSyntax
         }
         let swapped = rotation == 90 || rotation == 270
@@ -71,6 +74,7 @@ public struct ExportBitmapDimensions: Equatable, Sendable {
         guard w.isFinite, h.isFinite, (1...16384).contains(w), (1...16384).contains(h) else {
             throw ExportPageSelection.Failure.outOfBounds
         }
-        width = Int(w); height = Int(h)
+        width = Int(w)
+        height = Int(h)
     }
 }

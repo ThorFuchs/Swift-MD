@@ -27,8 +27,10 @@ public enum StoredZIPArchive {
     ///   - entries: Names and contents, in archive order.
     ///   - maximumBytes: The largest archive accepted.
     /// - Throws: ``Failure``, or `CancellationError` if the task is cancelled.
-    public static func encode(_ entries: [(name: String, data: Data)],
-                              maximumBytes: Int = defaultMaximumBytes) throws -> Data {
+    public static func encode(
+        _ entries: [(name: String, data: Data)],
+        maximumBytes: Int = defaultMaximumBytes
+    ) throws -> Data {
         guard !entries.isEmpty, entries.count <= Int(UInt16.max) else { throw Failure.invalidEntry("") }
         var seen = Set<String>()
         var size = 22

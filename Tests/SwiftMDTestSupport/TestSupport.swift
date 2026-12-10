@@ -3,7 +3,7 @@ import Foundation
 import SwiftMD
 
 #if canImport(FoundationXML)
-    import FoundationXML
+import FoundationXML
 #endif
 
 /// Small fixtures and readers shared by the writer tests.
@@ -22,7 +22,8 @@ public enum TestSupport {
 
     /// A small SVG with an intrinsic size.
     public static let svg = Data(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"40\" height=\"20\"/></svg>".utf8)
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"40\" height=\"20\"/></svg>"
+            .utf8)
 
     /// The stored entries of a ZIP written by ``StoredZIPArchive``, in archive order.
     ///
@@ -39,7 +40,8 @@ public enum TestSupport {
             let nameLength = u16(i + 26)
             let start = i + 30 + nameLength + u16(i + 28)
             guard u16(i + 8) == 0, start + count <= b.count else { return [] }
-            result.append((String(decoding: b[(i + 30)..<(i + 30 + nameLength)], as: UTF8.self), Data(b[start..<start + count])))
+            result.append(
+                (String(decoding: b[(i + 30)..<(i + 30 + nameLength)], as: UTF8.self), Data(b[start..<start + count])))
             i = start + count
         }
         return result
@@ -98,7 +100,8 @@ public enum TestSupport {
         try Data(source.utf8).write(to: directory.appendingPathComponent("main.typ"))
         for file in files {
             let url = directory.appendingPathComponent(file.path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try file.data.write(to: url)
         }
         let pdf = directory.appendingPathComponent("main.pdf").path
@@ -142,11 +145,14 @@ public enum TestSupport {
         try Data(source.utf8).write(to: directory.appendingPathComponent("main.tex"))
         for file in files {
             let url = directory.appendingPathComponent(file.path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try file.data.write(to: url)
         }
-        let arguments = ["-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape",
-                         "-output-directory", directory.path, directory.appendingPathComponent("main.tex").path]
+        let arguments = [
+            "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape",
+            "-output-directory", directory.path, directory.appendingPathComponent("main.tex").path,
+        ]
         // Twice, so references resolve.
         try run(latex, arguments, in: directory)
         try run(latex, arguments, in: directory)
@@ -164,7 +170,8 @@ public enum TestSupport {
     #if os(macOS) || os(Linux)
     private static func executable(_ name: String) -> String? {
         let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
-        return path.split(separator: ":").map { "\($0)/\(name)" }.first(where: FileManager.default.isExecutableFile(atPath:))
+        return path.split(separator: ":").map { "\($0)/\(name)" }.first(
+            where: FileManager.default.isExecutableFile(atPath:))
     }
 
     @discardableResult

@@ -21,8 +21,10 @@ extension SemanticDocument {
 
         /// Creates options. The defaults follow GitHub: `math` fences are math and
         /// `mermaid` fences are diagrams.
-        public init(mathLanguages: Set<String> = ["math"], diagramLanguages: Set<String> = ["mermaid"],
-                    maximumDepth: Int = 128) {
+        public init(
+            mathLanguages: Set<String> = ["math"], diagramLanguages: Set<String> = ["mermaid"],
+            maximumDepth: Int = 128
+        ) {
             self.mathLanguages = Set(mathLanguages.map { $0.lowercased() })
             self.diagramLanguages = Set(diagramLanguages.map { $0.lowercased() })
             self.maximumDepth = maximumDepth
@@ -37,8 +39,10 @@ extension SemanticDocument {
     ///     GFM, footnotes, source positions, and math with per-formula recovery.
     ///   - options: Projection settings.
     /// - Throws: `MarkdownEngineError`, `MarkdownMathError` or ``SemanticProjectionError``.
-    public init(markdown: String, profile: MarkdownParseProfile = .viewMarkdownV1,
-                options: Options = Options()) throws {
+    public init(
+        markdown: String, profile: MarkdownParseProfile = .viewMarkdownV1,
+        options: Options = Options()
+    ) throws {
         try self.init(try profile.parse(markdown), options: options)
     }
 
@@ -52,8 +56,9 @@ extension SemanticDocument {
         var projector = Projector(options: options)
         let blocks = try projector.blocks(document.root.children, depth: 0)
         let footnotes = try projector.footnotes()
-        self.init(source: document.source, blocks: blocks, footnotes: footnotes,
-                  diagnostics: document.mathDiagnostics.map(SemanticDiagnostic.init(math:)))
+        self.init(
+            source: document.source, blocks: blocks, footnotes: footnotes,
+            diagnostics: document.mathDiagnostics.map(SemanticDiagnostic.init(math:)))
     }
 }
 
@@ -223,8 +228,10 @@ private struct Projector {
                 case .strong: result.append(.strong(try inlines(node.children, depth: depth + 1)))
                 case .strikethrough: result.append(.strikethrough(try inlines(node.children, depth: depth + 1)))
                 case .link(let destination, let title):
-                    result.append(.link(destination: destination, title: title,
-                                        try inlines(node.children, depth: depth + 1)))
+                    result.append(
+                        .link(
+                            destination: destination, title: title,
+                            try inlines(node.children, depth: depth + 1)))
                 case .image(let destination, let title):
                     let alt = try inlines(node.children, depth: depth + 1).plainText
                     result.append(.image(destination: destination, title: title, alt: alt))

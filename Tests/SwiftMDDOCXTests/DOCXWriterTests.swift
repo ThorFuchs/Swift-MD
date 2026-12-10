@@ -9,7 +9,8 @@ import Testing
 private func write(_ markdown: String, artifacts: ArtifactStore = .empty, options: DOCXOptions = DOCXOptions())
     throws -> WriterOutput<Data>
 {
-    try DOCXWriter(options: options).write(try SemanticDocument(markdown: markdown), title: "Test", artifacts: artifacts)
+    try DOCXWriter(options: options).write(
+        try SemanticDocument(markdown: markdown), title: "Test", artifacts: artifacts)
 }
 
 private func part(_ output: WriterOutput<Data>, _ name: String = "word/document.xml") -> String {
@@ -30,7 +31,8 @@ private func part(_ output: WriterOutput<Data>, _ name: String = "word/document.
         #expect(TestSupport.isWellFormedXML(entry.data), "\(entry.name) is not well-formed")
     }
     let body = part(output)
-    #expect(body.contains("<w:pStyle w:val=\"Heading1\"/></w:pPr><w:bookmarkStart w:id=\"1\" w:name=\"_md_heading_1\"/>"))
+    #expect(
+        body.contains("<w:pStyle w:val=\"Heading1\"/></w:pPr><w:bookmarkStart w:id=\"1\" w:name=\"_md_heading_1\"/>"))
     #expect(body.contains("Grüße &amp; Titel"))
     #expect(body.contains("<w:t xml:space=\"preserve\">Text with  two spaces</w:t><w:tab/>"))
     #expect(body.contains("<w:pgSz w:w=\"11906\" w:h=\"16838\"/>"))
@@ -49,13 +51,16 @@ private func part(_ output: WriterOutput<Data>, _ name: String = "word/document.
     artifacts.add(
         Artifact(data: TestSupport.jpeg, format: .jpeg, size: ArtifactSize(width: 900, height: 300)),
         for: .diagram(language: "mermaid", source: "graph TD\n"))
-    artifacts.add(Artifact(data: TestSupport.svg, format: .svg), for: .diagram(language: "mermaid", source: "graph TD\n"))
+    artifacts.add(
+        Artifact(data: TestSupport.svg, format: .svg), for: .diagram(language: "mermaid", source: "graph TD\n"))
     let markdown =
         "![A & B](figure.png \"PNG\") ![Foto](../photo.jpg) again ![x](figure.png) and $x^2$.\n\n```mermaid\ngraph TD\n```\n"
     let output = try write(markdown, artifacts: artifacts)
     let entries = TestSupport.entries(output.value)
     #expect(
-        entries.map(\.name).suffix(3) == ["word/media/image-0001.png", "word/media/image-0002.jpg", "word/media/image-0003.svg"])
+        entries.map(\.name).suffix(3) == [
+            "word/media/image-0001.png", "word/media/image-0002.jpg", "word/media/image-0003.svg",
+        ])
     #expect(entries.first { $0.name == "word/media/image-0002.jpg" }?.data == TestSupport.jpeg)
     let body = part(output)
     #expect(body.components(separatedBy: "<a:blip r:embed=\"rId5\"").count == 4)
@@ -68,19 +73,25 @@ private func part(_ output: WriterOutput<Data>, _ name: String = "word/document.
     #expect(body.contains("<asvg:svgBlip") && body.contains("r:embed=\"rId7\"/></a:ext>"))
     #expect(!body.contains("../photo.jpg"))
     let types = part(output, "[Content_Types].xml")
-    for format in ["png\" ContentType=\"image/png", "jpg\" ContentType=\"image/jpeg", "svg\" ContentType=\"image/svg+xml"] {
+    for format in [
+        "png\" ContentType=\"image/png", "jpg\" ContentType=\"image/jpeg", "svg\" ContentType=\"image/svg+xml",
+    ] {
         #expect(types.contains("<Default Extension=\"\(format)\"/>"))
     }
     let relationships = part(output, "word/_rels/document.xml.rels")
-    #expect(relationships.contains("Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image-0001.png\""))
+    #expect(
+        relationships.contains(
+            "Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image-0001.png\""
+        ))
     #expect(output.diagnostics.isEmpty)
 }
 
 @Test func missingArtifactsFallBackAndAreReported() throws {
     var artifacts = ArtifactStore()
     // Word cannot show an SVG without a raster fallback.
-    artifacts.add(Artifact(data: TestSupport.svg, format: .svg, size: ArtifactSize(width: 4, height: 4)),
-                  for: .math(tex: "a", display: false))
+    artifacts.add(
+        Artifact(data: TestSupport.svg, format: .svg, size: ArtifactSize(width: 4, height: 4)),
+        for: .math(tex: "a", display: false))
     let markdown =
         "![Alt](missing.png) $a$\n\n$$\nb\n$$\n\n```mermaid\nA\n```\n\n<div>x</div>\n\n[site](ftp://x) [web](https://example.com) [gone](#nowhere)\n"
     let output = try write(markdown, artifacts: artifacts)
@@ -91,7 +102,8 @@ private func part(_ output: WriterOutput<Data>, _ name: String = "word/document.
     #expect(body.contains("&lt;div&gt;x&lt;/div&gt;"))
     #expect(body.contains(" (ftp://x)"))
     #expect(body.contains("<w:hyperlink r:id=\"rId5\" w:history=\"1\"><w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/>"))
-    #expect(part(output, "word/_rels/document.xml.rels").contains("Target=\"https://example.com\" TargetMode=\"External\""))
+    #expect(
+        part(output, "word/_rels/document.xml.rels").contains("Target=\"https://example.com\" TargetMode=\"External\""))
     #expect(
         output.diagnostics.compactMap(\.fallback) == [
             .imageAsText, .mathAsSource, .mathAsSource, .diagramAsSource, .htmlAsText, .linkAsText, .linkAsText,
@@ -117,7 +129,10 @@ private func part(_ output: WriterOutput<Data>, _ name: String = "word/document.
     #expect(body.contains("<w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t xml:space=\"preserve\">1</w:t>"))
     let notes = part(output, "word/footnotes.xml")
     #expect(TestSupport.isWellFormedXML(Data(notes.utf8)))
-    #expect(notes.contains("<w:footnote w:id=\"1\"><w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>"))
+    #expect(
+        notes.contains(
+            "<w:footnote w:id=\"1\"><w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>"
+        ))
     #expect(notes.contains("<w:i/></w:rPr><w:t xml:space=\"preserve\">note</w:t>"))
     #expect(notes.contains("<a:blip r:embed=\"rId1\""))
     let relationships = part(output, "word/_rels/footnotes.xml.rels")
@@ -136,7 +151,10 @@ private func part(_ output: WriterOutput<Data>, _ name: String = "word/document.
     #expect(body.contains("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>"))
     #expect(body.contains("☒ </w:t></w:r><w:r><w:t xml:space=\"preserve\">done"))
     // A list item that starts with code gets its marker on an empty paragraph.
-    #expect(body.contains("<w:numId w:val=\"2\"/></w:numPr><w:spacing w:after=\"40\"/></w:pPr></w:p><w:p><w:pPr><w:pStyle w:val=\"Code\"/><w:ind w:left=\"720\"/>"))
+    #expect(
+        body.contains(
+            "<w:numId w:val=\"2\"/></w:numPr><w:spacing w:after=\"40\"/></w:pPr></w:p><w:p><w:pPr><w:pStyle w:val=\"Code\"/><w:ind w:left=\"720\"/>"
+        ))
     #expect(body.contains("<w:trPr><w:tblHeader/></w:trPr>"))
     #expect(body.contains("<w:pStyle w:val=\"TableHeader\"/><w:jc w:val=\"center\"/>"))
     #expect(body.contains("<w:pStyle w:val=\"TableText\"/><w:jc w:val=\"right\"/>"))

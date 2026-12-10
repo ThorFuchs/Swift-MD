@@ -69,16 +69,19 @@ public struct ODTWriter: Sendable {
         guard (8...24).contains(options.bodyFontSize) else { throw ODTError.invalidOptions }
         var renderer = ODTRenderer(document: document, artifacts: artifacts)
         let body = try renderer.blocks(document.blocks, context: .body, depth: 0)
-        let content = ODF.header + "<office:document-content \(ODF.namespaces)>" + renderer.automaticStyles()
+        let content =
+            ODF.header + "<office:document-content \(ODF.namespaces)>" + renderer.automaticStyles()
             + "<office:body><office:text>" + (body.isEmpty ? "<text:p/>" : body)
             + "</office:text></office:body></office:document-content>"
-        let meta = ODF.header + "<office:document-meta \(ODF.namespaces)><office:meta>"
+        let meta =
+            ODF.header + "<office:document-meta \(ODF.namespaces)><office:meta>"
             + "<dc:title>\(renderer.escape(title))</dc:title><meta:generator>Swift-MD</meta:generator>"
             + "</office:meta></office:document-meta>"
         let pictures = renderer.pictures.map {
             "<manifest:file-entry manifest:full-path=\"\($0.path)\" manifest:media-type=\"\($0.format.rawValue)\"/>"
         }
-        let manifest = ODF.header
+        let manifest =
+            ODF.header
             + "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.4\">"
             + "<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.4\" manifest:media-type=\"\(ODF.mediaType)\"/>"
             + "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>"
@@ -149,7 +152,8 @@ private struct ODTRenderer {
             case .paragraph(let inlines):
                 result += try paragraph(inlines, style: context.style, depth: depth)
             case .heading(let level, let anchor, let inlines):
-                result += "<text:h text:style-name=\"Heading\(level)\" text:outline-level=\"\(level)\">"
+                result +=
+                    "<text:h text:style-name=\"Heading\(level)\" text:outline-level=\"\(level)\">"
                     + "<text:bookmark text:name=\"\(escape(anchor))\"/>"
                     + (try self.inlines(inlines, depth: depth + 1)) + "</text:h>"
             case .quote(let children):
@@ -162,8 +166,9 @@ private struct ODTRenderer {
             case .math(let tex):
                 result += figure(.math(tex: tex, display: true), fallback: tex, as: .mathAsSource, label: "math")
             case .diagram(let language, let source):
-                result += figure(.diagram(language: language, source: source),
-                                 fallback: source.droppingFinalLineEnding, as: .diagramAsSource, label: language)
+                result += figure(
+                    .diagram(language: language, source: source),
+                    fallback: source.droppingFinalLineEnding, as: .diagramAsSource, label: language)
             case .list(let marker, _, let items):
                 result += try list(marker, items, context: context, depth: depth)
             case .table(let alignments, let rows):
@@ -183,8 +188,10 @@ private struct ODTRenderer {
     }
 
     /// A display formula or diagram: a centered picture, or its source as code.
-    private mutating func figure(_ request: ArtifactRequest, fallback: String,
-                                 as kind: SemanticDiagnostic.Fallback, label: String) -> String {
+    private mutating func figure(
+        _ request: ArtifactRequest, fallback: String,
+        as kind: SemanticDiagnostic.Fallback, label: String
+    ) -> String {
         if let frame = picture(request, description: label, inline: false) {
             return "<text:p text:style-name=\"Figure\">\(frame)</text:p>"
         }
@@ -192,8 +199,10 @@ private struct ODTRenderer {
         return "<text:p text:style-name=\"Code\">\(text(fallback))</text:p>"
     }
 
-    private mutating func list(_ marker: SemanticListMarker, _ items: [SemanticListItem],
-                               context: ParagraphContext, depth: Int) throws -> String {
+    private mutating func list(
+        _ marker: SemanticListMarker, _ items: [SemanticListItem],
+        context: ParagraphContext, depth: Int
+    ) throws -> String {
         let name: String
         var start = ""
         switch marker {
@@ -227,7 +236,8 @@ private struct ODTRenderer {
     {
         tables += 1
         let columns = max(1, alignments.count)
-        var result = "<table:table table:name=\"Table\(tables)\" table:style-name=\"Table\">"
+        var result =
+            "<table:table table:name=\"Table\(tables)\" table:style-name=\"Table\">"
             + "<table:table-column table:number-columns-repeated=\"\(columns)\"/>"
         let width = maximumWidth
         maximumWidth = width / Double(columns) * 0.9
@@ -244,7 +254,8 @@ private struct ODTRenderer {
                 default: suffix = "Left"
                 }
                 let cell = column < row.cells.count ? row.cells[column] : []
-                result += "<table:table-cell table:style-name=\"GridCell\" office:value-type=\"string\">"
+                result +=
+                    "<table:table-cell table:style-name=\"GridCell\" office:value-type=\"string\">"
                     + (try paragraph(cell, style: (row.isHeader ? "Header" : "Cell") + suffix, depth: depth))
                     + "</table:table-cell>"
             }
@@ -275,7 +286,8 @@ private struct ODTRenderer {
                 let label = try self.inlines(children, depth: depth + 1)
                 if destination.isActiveLink {
                     let titleAttribute = title.isEmpty ? "" : " office:title=\"\(escape(title))\""
-                    result += "<text:a xlink:type=\"simple\" xlink:href=\"\(escape(destination))\"\(titleAttribute)>"
+                    result +=
+                        "<text:a xlink:type=\"simple\" xlink:href=\"\(escape(destination))\"\(titleAttribute)>"
                         + label + "</text:a>"
                 } else {
                     report(.linkAsText, "A link to \(destination) is written as text.")
@@ -328,8 +340,10 @@ private struct ODTRenderer {
     // MARK: Pictures
 
     /// A frame for an artifact, or nil if none in a format ODF can embed was supplied.
-    private mutating func picture(_ request: ArtifactRequest, description: String, title: String = "",
-                                  inline: Bool) -> String? {
+    private mutating func picture(
+        _ request: ArtifactRequest, description: String, title: String = "",
+        inline: Bool
+    ) -> String? {
         guard let artifact = artifacts.artifact(for: request, in: [.png, .jpeg, .svg]) else { return nil }
         var size = artifact.size
         if size == nil, let pixels = RasterDimensions(artifact.data, format: artifact.format) {
@@ -366,11 +380,13 @@ private struct ODTRenderer {
     }
 
     func automaticStyles() -> String {
-        var result = "<office:automatic-styles>"
+        var result =
+            "<office:automatic-styles>"
             + "<style:style style:name=\"Picture\" style:family=\"graphic\"><style:graphic-properties"
             + " style:vertical-pos=\"middle\" style:vertical-rel=\"text\" fo:border=\"none\"/></style:style>"
         if usesInlineMath {
-            result += "<style:style style:name=\"InlineMath\" style:family=\"graphic\"><style:graphic-properties"
+            result +=
+                "<style:style style:name=\"InlineMath\" style:family=\"graphic\"><style:graphic-properties"
                 + " style:vertical-pos=\"from-top\" style:vertical-rel=\"baseline\" fo:border=\"none\"/></style:style>"
         }
         return result + "</office:automatic-styles>"
@@ -429,8 +445,10 @@ private struct ODTRenderer {
     private mutating func sanitized(_ value: String) -> String {
         let (clean, replaced) = XMLText.sanitize(value)
         if replaced {
-            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter,
-                message: "A character XML cannot contain was replaced.", byteRange: range))
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .invalidCharacter,
+                    message: "A character XML cannot contain was replaced.", byteRange: range))
         }
         return clean
     }
@@ -494,7 +512,8 @@ private enum ODF {
         for level in 1...6 {
             let pointSize = [20, 17, 15, 13, 12, 11][level - 1] + size - 11
             let pageBreak = options.headingPageBreak ? " fo:break-before=\"page\"" : ""
-            xml += "<style:style style:name=\"Heading\(level)\" style:family=\"paragraph\" style:parent-style-name=\"Body\""
+            xml +=
+                "<style:style style:name=\"Heading\(level)\" style:family=\"paragraph\" style:parent-style-name=\"Body\""
                 + " style:default-outline-level=\"\(level)\"><style:paragraph-properties fo:keep-with-next=\"always\""
                 + " fo:margin-top=\"0.16in\"\(pageBreak)/><style:text-properties fo:font-weight=\"bold\""
                 + " fo:font-size=\"\(pointSize)pt\"/></style:style>"
@@ -502,7 +521,8 @@ private enum ODF {
         for alignment in ["left", "center", "right"] {
             for header in [false, true] {
                 let name = (header ? "Header" : "Cell") + alignment.capitalized
-                xml += "<style:style style:name=\"\(name)\" style:family=\"paragraph\" style:parent-style-name=\"Body\">"
+                xml +=
+                    "<style:style style:name=\"\(name)\" style:family=\"paragraph\" style:parent-style-name=\"Body\">"
                     + "<style:paragraph-properties fo:text-align=\"\(alignment == "left" ? "start" : alignment == "right" ? "end" : "center")\"/>"
                     + (header ? "<style:text-properties fo:font-weight=\"bold\"/>" : "") + "</style:style>"
             }
@@ -515,13 +535,15 @@ private enum ODF {
                     name == "Bullet"
                     ? "text:bullet-char=\"•\""
                     : "style:num-format=\"1\" style:num-suffix=\"\(name == "NumberParen" ? ")" : ".")\""
-                xml += "<text:list-level-style-\(element) text:level=\"\(level)\" \(marker)><style:list-level-properties"
+                xml +=
+                    "<text:list-level-style-\(element) text:level=\"\(level)\" \(marker)><style:list-level-properties"
                     + " text:space-before=\"\(Double(level) * 0.25)in\" text:min-label-width=\"0.2in\"/>"
                     + "</text:list-level-style-\(element)>"
             }
             xml += "</text:list-style>"
         }
-        xml += "<text:notes-configuration text:note-class=\"footnote\" style:num-format=\"1\" text:start-value=\"0\""
+        xml +=
+            "<text:notes-configuration text:note-class=\"footnote\" style:num-format=\"1\" text:start-value=\"0\""
             + " text:footnotes-position=\"page\" text:start-numbering-at=\"document\" text:default-style-name=\"Footnote\"/>"
         let width = options.paper == .letter ? "8.5in" : "21cm"
         let height = options.paper == .letter ? "11in" : "29.7cm"

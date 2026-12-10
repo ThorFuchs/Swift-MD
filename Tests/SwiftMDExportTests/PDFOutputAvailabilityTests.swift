@@ -22,16 +22,18 @@ import Testing
     #expect(!unchanged.rewritten)
     for optimization in [PDFOutputOptimization.screen, .compact] {
         if #available(macOS 13.4, *) {
-            let output = try PDFOutputWriter.make(original, expectedPageCount: 1,
-                                                  optimization: optimization)
+            let output = try PDFOutputWriter.make(
+                original, expectedPageCount: 1,
+                optimization: optimization)
             #expect(output.rewritten)
             #expect(output.pageCount == 1)
             let decoded = try #require(PDFDocument(data: output.data))
             #expect(decoded.page(at: 0)?.bounds(for: .mediaBox) == box)
         } else {
             #expect(throws: PDFOutputWriter.Failure.optimizationUnavailable) {
-                try PDFOutputWriter.make(original, expectedPageCount: 1,
-                                         optimization: optimization)
+                try PDFOutputWriter.make(
+                    original, expectedPageCount: 1,
+                    optimization: optimization)
             }
         }
     }

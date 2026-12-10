@@ -83,8 +83,9 @@ public struct TypstWriter: Sendable {
     {
         var renderer = TypstRenderer(document: document, artifacts: artifacts, mathConverter: mathConverter)
         let body = try renderer.blocks(document.blocks, depth: 0)
-        let value = TypstDocument(body: body.isEmpty ? "" : body + "\n", files: renderer.files,
-                                  headings: document.headings)
+        let value = TypstDocument(
+            body: body.isEmpty ? "" : body + "\n", files: renderer.files,
+            headings: document.headings)
         return WriterOutput(value: value, diagnostics: document.diagnostics + renderer.diagnostics)
     }
 }
@@ -131,8 +132,9 @@ private struct TypstRenderer {
             case .quote(let children):
                 parts.append("#quote(block: true)[\n\(try self.blocks(children, depth: depth + 1))\n]")
             case .alert(let kind, let children):
-                parts.append("#md-alert(\(literal(kind.rawValue)), \(literal(kind.title)))[\n"
-                    + (try self.blocks(children, depth: depth + 1)) + "\n]")
+                parts.append(
+                    "#md-alert(\(literal(kind.rawValue)), \(literal(kind.title)))[\n"
+                        + (try self.blocks(children, depth: depth + 1)) + "\n]")
             case .code(let language, let literal):
                 let lang = language.map { ", lang: \(self.literal($0))" } ?? ""
                 parts.append("#raw(\(self.literal(literal.droppingFinalLineEnding)), block: true\(lang))")
@@ -140,11 +142,14 @@ private struct TypstRenderer {
                 if let math = convert(tex, display: true) {
                     parts.append("$ \(math) $")
                 } else {
-                    parts.append(figure(.math(tex: tex, display: true), fallback: tex, as: .mathAsSource, label: "math"))
+                    parts.append(
+                        figure(.math(tex: tex, display: true), fallback: tex, as: .mathAsSource, label: "math"))
                 }
             case .diagram(let language, let source):
-                parts.append(figure(.diagram(language: language, source: source), fallback: source.droppingFinalLineEnding,
-                                    as: .diagramAsSource, label: language))
+                parts.append(
+                    figure(
+                        .diagram(language: language, source: source), fallback: source.droppingFinalLineEnding,
+                        as: .diagramAsSource, label: language))
             case .list(let marker, let tight, let items):
                 parts.append(try list(marker, tight: tight, items, depth: depth))
             case .table(let alignments, let rows):
@@ -160,8 +165,10 @@ private struct TypstRenderer {
     }
 
     /// A display formula or diagram: a centered picture, or its source as code.
-    private mutating func figure(_ request: ArtifactRequest, fallback: String, as kind: SemanticDiagnostic.Fallback,
-                                 label: String) -> String {
+    private mutating func figure(
+        _ request: ArtifactRequest, fallback: String, as kind: SemanticDiagnostic.Fallback,
+        label: String
+    ) -> String {
         if let picture = picture(request, alt: label) {
             return "#align(center, \(picture))"
         }
@@ -200,7 +207,8 @@ private struct TypstRenderer {
             default: "left"
             }
         }
-        var result = "#table(\n  columns: \(columns),\n  align: (\(align.joined(separator: ", "))\(align.count == 1 ? "," : "")),"
+        var result =
+            "#table(\n  columns: \(columns),\n  align: (\(align.joined(separator: ", "))\(align.count == 1 ? "," : "")),"
         for row in rows {
             var cells: [String] = []
             for column in 0..<columns {
@@ -234,7 +242,9 @@ private struct TypstRenderer {
                 let label = try self.inlines(children, depth: depth + 1)
                 if destination.hasPrefix("#") {
                     let anchor = String(destination.dropFirst())
-                    if let target = [anchor, anchor.removingPercentEncoding].compactMap({ $0 }).first(where: anchors.contains) {
+                    if let target = [anchor, anchor.removingPercentEncoding].compactMap({ $0 }).first(
+                        where: anchors.contains)
+                    {
                         result += "#link(label(\(literal(target))))[\(label)]"
                         continue
                     }
@@ -374,8 +384,10 @@ private struct TypstRenderer {
     private mutating func sanitized(_ value: String) -> String {
         let (clean, replaced) = XMLText.sanitize(value)
         if replaced {
-            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter,
-                message: "A control character was replaced.", byteRange: range))
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .invalidCharacter,
+                    message: "A control character was replaced.", byteRange: range))
         }
         return clean
     }

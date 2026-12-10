@@ -47,9 +47,11 @@ public struct HTMLOptions: Sendable {
     public var codeHighlighter: CodeHighlighter?
 
     /// Creates options.
-    public init(rawHTML: HTMLRawPolicy = .escape, resourceLinking: HTMLResourceLinking = .files(prefix: "assets/"),
-                mathFormats: [Artifact.Format] = [.svg, .mathML, .png, .jpeg],
-                codeHighlighter: CodeHighlighter? = nil) {
+    public init(
+        rawHTML: HTMLRawPolicy = .escape, resourceLinking: HTMLResourceLinking = .files(prefix: "assets/"),
+        mathFormats: [Artifact.Format] = [.svg, .mathML, .png, .jpeg],
+        codeHighlighter: CodeHighlighter? = nil
+    ) {
         self.rawHTML = rawHTML
         self.resourceLinking = resourceLinking
         self.mathFormats = mathFormats
@@ -116,8 +118,10 @@ public struct HTMLWriter: Sendable {
         var renderer = HTMLRenderer(document: document, artifacts: artifacts, options: options)
         var blocks: [HTMLBlock] = []
         for block in document.blocks {
-            blocks.append(HTMLBlock(html: try renderer.blocks([block], depth: 0, tight: false),
-                                    byteRange: block.byteRange))
+            blocks.append(
+                HTMLBlock(
+                    html: try renderer.blocks([block], depth: 0, tight: false),
+                    byteRange: block.byteRange))
         }
         let footnotes = try renderer.footnoteSection()
         let body = HTMLBody(blocks: blocks, footnotes: footnotes, resources: renderer.resources)
@@ -160,12 +164,14 @@ private struct HTMLRenderer {
                 let id = anchor.isEmpty ? "" : " id=\"\(escape(anchor))\""
                 parts.append("<h\(level)\(id)>\(try self.inlines(inlines, depth: depth + 1))</h\(level)>")
             case .quote(let children):
-                parts.append("<blockquote>\n\(try self.blocks(children, depth: depth + 1, tight: false))\n</blockquote>")
+                parts.append(
+                    "<blockquote>\n\(try self.blocks(children, depth: depth + 1, tight: false))\n</blockquote>")
             case .alert(let kind, let children):
                 let name = escape(kind.rawValue)
-                parts.append("<div class=\"markdown-alert markdown-alert-\(name)\">\n"
-                    + "<p class=\"markdown-alert-title\">\(escape(kind.title))</p>\n"
-                    + (try self.blocks(children, depth: depth + 1, tight: false)) + "\n</div>")
+                parts.append(
+                    "<div class=\"markdown-alert markdown-alert-\(name)\">\n"
+                        + "<p class=\"markdown-alert-title\">\(escape(kind.title))</p>\n"
+                        + (try self.blocks(children, depth: depth + 1, tight: false)) + "\n</div>")
             case .code(let language, let literal):
                 parts.append(code(literal, language: language))
             case .math(let tex):
@@ -176,8 +182,10 @@ private struct HTMLRenderer {
                     parts.append("<pre class=\"math\"><code>\(escape(tex))</code></pre>")
                 }
             case .diagram(let language, let source):
-                if let picture = picture(.diagram(language: language, source: source), formats: [.svg, .png, .jpeg],
-                                         alt: language, className: "diagram") {
+                if let picture = picture(
+                    .diagram(language: language, source: source), formats: [.svg, .png, .jpeg],
+                    alt: language, className: "diagram")
+                {
                     parts.append("<figure class=\"diagram\">\(picture)</figure>")
                 } else {
                     report(.diagramAsSource, "No rendered \(language) was supplied; its source is written as code.")
@@ -222,7 +230,8 @@ private struct HTMLRenderer {
             var attributes = ""
             if let task = item.task {
                 attributes = " class=\"task-list-item\""
-                let box = "<input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled=\"disabled\""
+                let box =
+                    "<input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled=\"disabled\""
                     + (task ? " checked=\"checked\"" : "") + "/> "
                 if content.hasPrefix("<p>") {
                     content = "<p>" + box + content.dropFirst(3)
@@ -305,8 +314,10 @@ private struct HTMLRenderer {
                 report(.linkAsText, "A link to \(destination) is written as text.")
                 result += label + escape(" (\(destination))")
             case .image(let destination, let title, let alt):
-                if let picture = picture(.image(destination: destination), formats: [.svg, .png, .jpeg], alt: alt,
-                                         title: title, className: nil) {
+                if let picture = picture(
+                    .image(destination: destination), formats: [.svg, .png, .jpeg], alt: alt,
+                    title: title, className: nil)
+                {
                     result += picture
                 } else {
                     report(.imageAsText, "No image was supplied for \(destination); its description is written.")
@@ -371,8 +382,10 @@ private struct HTMLRenderer {
     }
 
     /// An `<img>` for an artifact, or nil if none in the given formats was supplied.
-    private mutating func picture(_ request: ArtifactRequest, formats: [Artifact.Format], alt: String,
-                                  title: String = "", className: String?) -> String? {
+    private mutating func picture(
+        _ request: ArtifactRequest, formats: [Artifact.Format], alt: String,
+        title: String = "", className: String?
+    ) -> String? {
         guard let artifact = artifacts.artifact(for: request, in: formats), artifact.format != .mathML else {
             return nil
         }
@@ -406,7 +419,8 @@ private struct HTMLRenderer {
         switch options.rawHTML {
         case .escape:
             report(.htmlAsText, "Raw HTML is written as code.")
-            return block ? "<pre class=\"html\"><code>\(escape(literal))</code></pre>" : "<code>\(escape(literal))</code>"
+            return block
+                ? "<pre class=\"html\"><code>\(escape(literal))</code></pre>" : "<code>\(escape(literal))</code>"
         case .omit:
             report(.htmlOmitted, "Raw HTML is left out.")
             return nil
@@ -416,8 +430,10 @@ private struct HTMLRenderer {
     private mutating func escape(_ value: String) -> String {
         let (clean, replaced) = XMLText.sanitize(value)
         if replaced {
-            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter,
-                message: "A character XML cannot contain was replaced.", byteRange: range))
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .invalidCharacter,
+                    message: "A character XML cannot contain was replaced.", byteRange: range))
         }
         return XMLText.escape(clean)
     }

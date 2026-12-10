@@ -6,8 +6,10 @@ import Testing
 
 @testable import SwiftMDTypst
 
-private func write(_ markdown: String, artifacts: ArtifactStore = .empty,
-                   math: TypstWriter.MathConverter? = nil) throws -> WriterOutput<TypstDocument> {
+private func write(
+    _ markdown: String, artifacts: ArtifactStore = .empty,
+    math: TypstWriter.MathConverter? = nil
+) throws -> WriterOutput<TypstDocument> {
     try TypstWriter(mathConverter: math).write(try SemanticDocument(markdown: markdown), artifacts: artifacts)
 }
 
@@ -17,7 +19,8 @@ private func compiled(_ output: WriterOutput<TypstDocument>) throws -> String? {
 }
 
 @Test func markdownTextNeverBecomesTypstSyntax() throws {
-    let tricky = #"Use #let x = 1, $y$ is \not math, a*b*c_d_ `x` <tag> @ref ~ 'q' "dq" -- --- -5 ... https://x.org // no comment /* nor this"#
+    let tricky =
+        #"Use #let x = 1, $y$ is \not math, a*b*c_d_ `x` <tag> @ref ~ 'q' "dq" -- --- -5 ... https://x.org // no comment /* nor this"#
     // Escape every ASCII punctuation character, so Markdown reads all of it as text.
     let escaped = tricky.map { $0.isASCII && ($0.isPunctuation || $0.isSymbol) ? "\\\($0)" : String($0) }.joined()
     let markdown = "# Escape\n\n\(escaped)\n\n1\\. not a list\n\n\\- not a list either\n\n\\= nor a heading\n"
@@ -29,7 +32,10 @@ private func compiled(_ output: WriterOutput<TypstDocument>) throws -> String? {
     #expect(output.diagnostics.isEmpty)
     guard let text = try compiled(output) else { return }
     let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    #expect(words.contains(#"Use #let x = 1, $y$ is \not math, a*b*c_d_ `x` <tag> @ref ~ 'q' "dq" -- --- -5 ... https://x.org // no comment /* nor this"#))
+    #expect(
+        words.contains(
+            #"Use #let x = 1, $y$ is \not math, a*b*c_d_ `x` <tag> @ref ~ 'q' "dq" -- --- -5 ... https://x.org // no comment /* nor this"#
+        ))
     #expect(words.contains("1. not a list - not a list either = nor a heading"))
 }
 
@@ -81,15 +87,18 @@ private func compiled(_ output: WriterOutput<TypstDocument>) throws -> String? {
     #expect(output.value.headings.map(\.anchor) == ["bericht", "größe-2"])
     #expect(output.diagnostics.compactMap(\.fallback) == [.linkAsText, .linkAsText])
     guard let text = try compiled(output) else { return }
-    for expected in ["Bericht", "Warning", "Careful.", "Äpfel", "Größe 2", "The note.", "off (#nowhere)", "file (notes.md)"] {
+    for expected in [
+        "Bericht", "Warning", "Careful.", "Äpfel", "Größe 2", "The note.", "off (#nowhere)", "file (notes.md)",
+    ] {
         #expect(text.contains(expected), "Typst text lacks \(expected): \(text)")
     }
 }
 
 @Test func mathUsesTheConverterThenArtifactsThenSource() throws {
     var artifacts = ArtifactStore()
-    artifacts.add(Artifact(data: TestSupport.svg, format: .svg, size: ArtifactSize(width: 20, height: 10), baseline: 3),
-                  for: .math(tex: "b", display: false))
+    artifacts.add(
+        Artifact(data: TestSupport.svg, format: .svg, size: ArtifactSize(width: 20, height: 10), baseline: 3),
+        for: .math(tex: "b", display: false))
     let markdown = "$a$ $b$ $c$\n\n$$\nd\n$$\n"
     let converter: TypstWriter.MathConverter = { tex, display in
         guard tex != "b", tex != "c" else { throw CancellationError() }
@@ -110,11 +119,14 @@ private func compiled(_ output: WriterOutput<TypstDocument>) throws -> String? {
     var artifacts = ArtifactStore()
     artifacts.add(Artifact(data: TestSupport.png, format: .png), for: .image(destination: "a.png"))
     artifacts.add(Artifact(data: TestSupport.jpeg, format: .jpeg), for: .image(destination: "b.jpg"))
-    artifacts.add(Artifact(data: TestSupport.svg, format: .svg), for: .diagram(language: "mermaid", source: "graph TD\n"))
-    let markdown = "![A](a.png) ![B](b.jpg) ![A again](a.png) ![Missing](c.png)\n\n```mermaid\ngraph TD\n```\n\n```mermaid\nA\n```\n\n<div>raw</div>\n"
+    artifacts.add(
+        Artifact(data: TestSupport.svg, format: .svg), for: .diagram(language: "mermaid", source: "graph TD\n"))
+    let markdown =
+        "![A](a.png) ![B](b.jpg) ![A again](a.png) ![Missing](c.png)\n\n```mermaid\ngraph TD\n```\n\n```mermaid\nA\n```\n\n<div>raw</div>\n"
     let output = try write(markdown, artifacts: artifacts)
     let body = output.value.body
-    #expect(output.value.files.map(\.path) == ["assets/image-0001.png", "assets/image-0002.jpg", "assets/image-0003.svg"])
+    #expect(
+        output.value.files.map(\.path) == ["assets/image-0001.png", "assets/image-0002.jpg", "assets/image-0003.svg"])
     #expect(body.contains("#box(md-image(\"assets/image-0001.png\", 48.00pt, \"A\"))"))
     #expect(body.contains("#box(md-image(\"assets/image-0001.png\", 48.00pt, \"A again\"))"))
     #expect(body.contains("#align(center, md-image(\"assets/image-0003.svg\", auto, \"mermaid\"))"))

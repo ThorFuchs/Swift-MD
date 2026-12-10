@@ -58,10 +58,11 @@ extension HTMLWriter {
     ///   - date: The record date of a WARC file.
     /// - Returns: The file's bytes and diagnostics.
     /// - Throws: ``HTMLError``, or `CancellationError` if the task is cancelled.
-    public func page(_ document: SemanticDocument, title: String, language: String = "en",
-                     stylesheet: String = defaultStylesheet, artifacts: ArtifactStore = .empty,
-                     container: HTMLContainer = .html, date: Date = Date()) throws -> WriterOutput<Data>
-    {
+    public func page(
+        _ document: SemanticDocument, title: String, language: String = "en",
+        stylesheet: String = defaultStylesheet, artifacts: ArtifactStore = .empty,
+        container: HTMLContainer = .html, date: Date = Date()
+    ) throws -> WriterOutput<Data> {
         var options = options
         options.resourceLinking = container == .html ? .embedded : .files(prefix: Self.archiveOrigin + "assets/")
         let body = try HTMLWriter(options: options).body(document, artifacts: artifacts)
@@ -69,13 +70,16 @@ extension HTMLWriter {
         let (cleanLanguage, languageReplaced) = XMLText.sanitize(language)
         var diagnostics = body.diagnostics
         if titleReplaced || languageReplaced {
-            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter,
-                message: "A character XML cannot contain was replaced.", byteRange: nil))
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .invalidCharacter,
+                    message: "A character XML cannot contain was replaced.", byteRange: nil))
         }
         let lang = XMLText.escape(cleanLanguage)
         // `</` would end the style element early; CSS never needs it.
         let css = stylesheet.replacingOccurrences(of: "</", with: "<\\/")
-        let html = "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"\(lang)\" xml:lang=\"\(lang)\">\n"
+        let html =
+            "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"\(lang)\" xml:lang=\"\(lang)\">\n"
             + "<head>\n<meta charset=\"utf-8\"/>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>\n"
             + "<meta name=\"generator\" content=\"Swift-MD\"/>\n<title>\(XMLText.escape(cleanTitle))</title>\n"
             + "<style>\n\(css)\n</style>\n</head>\n<body>\n<main>\n\(body.value.html)\n</main>\n</body>\n</html>\n"
@@ -114,16 +118,23 @@ extension HTMLWriter {
         var result = Data()
         func append(_ text: String) { result.append(contentsOf: text.utf8) }
         func part(_ data: Data, type: String, location: String) {
-            append("--\(boundary)\r\nContent-Type: \(type)\r\nContent-Transfer-Encoding: base64\r\n"
-                + "Content-Location: \(location)\r\n\r\n")
-            append(data.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn,
-                                                      .endLineWithLineFeed]))
+            append(
+                "--\(boundary)\r\nContent-Type: \(type)\r\nContent-Transfer-Encoding: base64\r\n"
+                    + "Content-Location: \(location)\r\n\r\n")
+            append(
+                data.base64EncodedString(options: [
+                    .lineLength76Characters, .endLineWithCarriageReturn,
+                    .endLineWithLineFeed,
+                ]))
             append("\r\n")
         }
-        append("MIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"text/html\"; boundary=\"\(boundary)\"\r\n\r\n")
+        append(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"text/html\"; boundary=\"\(boundary)\"\r\n\r\n"
+        )
         part(page, type: "text/html; charset=utf-8", location: Self.archiveOrigin + "index.html")
         for resource in resources {
-            part(resource.data, type: resource.format.rawValue, location: Self.archiveOrigin + "assets/" + resource.name)
+            part(
+                resource.data, type: resource.format.rawValue, location: Self.archiveOrigin + "assets/" + resource.name)
         }
         append("--\(boundary)--\r\n")
         return result
@@ -145,14 +156,17 @@ extension HTMLWriter {
             result.append(body)
             result.append(contentsOf: "\r\n\r\n".utf8)
         }
-        record("warcinfo", id: info, target: nil, mediaType: "application/warc-fields",
-               body: Data("software: Swift-MD\r\ndescription: A generated page, not a capture of a website\r\n".utf8))
-        record("resource", id: "<urn:uuid:\(UUID().uuidString.lowercased())>", target: Self.archiveOrigin + "index.html",
-               mediaType: "text/html; charset=utf-8", body: page)
+        record(
+            "warcinfo", id: info, target: nil, mediaType: "application/warc-fields",
+            body: Data("software: Swift-MD\r\ndescription: A generated page, not a capture of a website\r\n".utf8))
+        record(
+            "resource", id: "<urn:uuid:\(UUID().uuidString.lowercased())>", target: Self.archiveOrigin + "index.html",
+            mediaType: "text/html; charset=utf-8", body: page)
         for resource in resources {
-            record("resource", id: "<urn:uuid:\(UUID().uuidString.lowercased())>",
-                   target: Self.archiveOrigin + "assets/" + resource.name, mediaType: resource.format.rawValue,
-                   body: resource.data)
+            record(
+                "resource", id: "<urn:uuid:\(UUID().uuidString.lowercased())>",
+                target: Self.archiveOrigin + "assets/" + resource.name, mediaType: resource.format.rawValue,
+                body: resource.data)
         }
         return result
     }

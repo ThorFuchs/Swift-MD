@@ -70,13 +70,16 @@ public struct DOCXWriter: Sendable {
     {
         guard (8...24).contains(options.bodyFontSize) else { throw DOCXError.invalidOptions }
         let page = options.paper == .letter ? (width: 12240, height: 15840) : (width: 11906, height: 16838)
-        var renderer = DOCXRenderer(document: document, artifacts: artifacts,
-                                    textWidth: Double(page.width - 2 * OOXML.margin) / 20)
+        var renderer = DOCXRenderer(
+            document: document, artifacts: artifacts,
+            textWidth: Double(page.width - 2 * OOXML.margin) / 20)
         let body = try renderer.blocks(document.blocks, context: .body, depth: 0)
-        let section = "<w:sectPr><w:pgSz w:w=\"\(page.width)\" w:h=\"\(page.height)\"/><w:pgMar w:top=\"\(OOXML.margin)\""
+        let section =
+            "<w:sectPr><w:pgSz w:w=\"\(page.width)\" w:h=\"\(page.height)\"/><w:pgMar w:top=\"\(OOXML.margin)\""
             + " w:right=\"\(OOXML.margin)\" w:bottom=\"\(OOXML.margin)\" w:left=\"\(OOXML.margin)\" w:header=\"720\""
             + " w:footer=\"720\" w:gutter=\"0\"/></w:sectPr>"
-        let documentXML = OOXML.header + "<w:document \(OOXML.namespaces)><w:body>" + body + section
+        let documentXML =
+            OOXML.header + "<w:document \(OOXML.namespaces)><w:body>" + body + section
             + "</w:body></w:document>"
         let hasFootnotes = !renderer.footnotes.isEmpty
         let hasNumbering = !renderer.lists.isEmpty
@@ -94,16 +97,18 @@ public struct DOCXWriter: Sendable {
         ]
         if hasNumbering { overrides.append(("/word/numbering.xml", "wordprocessingml.numbering")) }
         if hasFootnotes { overrides.append(("/word/footnotes.xml", "wordprocessingml.footnotes")) }
-        var contentTypes = OOXML.header
+        var contentTypes =
+            OOXML.header
             + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
             + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
             + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
         for format in [Artifact.Format.png, .jpeg, .svg] where renderer.media.contains(where: { $0.format == format }) {
             contentTypes += "<Default Extension=\"\(format.fileExtension)\" ContentType=\"\(format.rawValue)\"/>"
         }
-        contentTypes += overrides.map {
-            "<Override PartName=\"\($0.0)\" ContentType=\"application/vnd.openxmlformats-officedocument.\($0.1)+xml\"/>"
-        }.joined()
+        contentTypes +=
+            overrides.map {
+                "<Override PartName=\"\($0.0)\" ContentType=\"application/vnd.openxmlformats-officedocument.\($0.1)+xml\"/>"
+            }.joined()
             + "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>"
             + "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>"
             + "</Types>"
@@ -112,14 +117,17 @@ public struct DOCXWriter: Sendable {
             "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>",
             OOXML.relationship("rId3", "extended-properties", "docProps/app.xml"),
         ])
-        let core = OOXML.header
+        let core =
+            OOXML.header
             + "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\""
             + " xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>\(renderer.escape(title))</dc:title></cp:coreProperties>"
-        let app = OOXML.header
+        let app =
+            OOXML.header
             + "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">"
             + "<Application>Swift-MD</Application></Properties>"
         // Word writes this compatibility mode; without it, it assumes Word 2007.
-        let settings = OOXML.header + "<w:settings \(OOXML.namespaces)>"
+        let settings =
+            OOXML.header + "<w:settings \(OOXML.namespaces)>"
             + (hasFootnotes ? "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>" : "")
             + "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\""
             + " w:val=\"15\"/></w:compat></w:settings>"
@@ -133,7 +141,8 @@ public struct DOCXWriter: Sendable {
         ]
         if hasNumbering { entries.append(("word/numbering.xml", Data(renderer.numbering().utf8))) }
         if hasFootnotes {
-            let footnotes = OOXML.header + "<w:footnotes \(OOXML.namespaces)>"
+            let footnotes =
+                OOXML.header + "<w:footnotes \(OOXML.namespaces)>"
                 + "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr>"
                 + "<w:r><w:separator/></w:r></w:p></w:footnote>"
                 + "<w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr>"
@@ -142,7 +151,8 @@ public struct DOCXWriter: Sendable {
             entries.append(("word/footnotes.xml", Data(footnotes.utf8)))
             let relationships = renderer.relationships[.footnotes, default: []]
             if !relationships.isEmpty {
-                entries.append(("word/_rels/footnotes.xml.rels", Data(OOXML.relationships(relationships.map(\.xml)).utf8)))
+                entries.append(
+                    ("word/_rels/footnotes.xml.rels", Data(OOXML.relationships(relationships.map(\.xml)).utf8)))
             }
         }
         entries += renderer.media.map { ("word/" + $0.path, $0.data) }
@@ -187,7 +197,10 @@ private struct RunStyle {
 
     var xml: String {
         var content = characterStyle.map { "<w:rStyle w:val=\"\($0)\"/>" } ?? ""
-        if code { content += "<w:rFonts w:ascii=\"\(OOXML.monoFont)\" w:hAnsi=\"\(OOXML.monoFont)\" w:cs=\"\(OOXML.monoFont)\"/>" }
+        if code {
+            content +=
+                "<w:rFonts w:ascii=\"\(OOXML.monoFont)\" w:hAnsi=\"\(OOXML.monoFont)\" w:cs=\"\(OOXML.monoFont)\"/>"
+        }
         if bold { content += "<w:b/>" }
         if italic { content += "<w:i/>" }
         if strike { content += "<w:strike/>" }
@@ -232,8 +245,10 @@ private struct DOCXRenderer {
 
     // MARK: Blocks
 
-    mutating func blocks(_ blocks: [SemanticBlock], context: ParagraphContext, depth: Int,
-                         lead: (properties: String, runs: String)? = nil) throws -> String {
+    mutating func blocks(
+        _ blocks: [SemanticBlock], context: ParagraphContext, depth: Int,
+        lead: (properties: String, runs: String)? = nil
+    ) throws -> String {
         guard depth <= 64 else { throw DOCXError.nestingTooDeep }
         var result = ""
         var lead = lead
@@ -248,8 +263,9 @@ private struct DOCXRenderer {
             switch block.content {
             case .paragraph(let inlines):
                 let runs = try self.inlines(inlines, style: RunStyle(), depth: depth + 1)
-                result += paragraphXML(style: context.style, extra: lead?.properties ?? indent(context),
-                                       runs: (lead?.runs ?? "") + runs)
+                result += paragraphXML(
+                    style: context.style, extra: lead?.properties ?? indent(context),
+                    runs: (lead?.runs ?? "") + runs)
                 lead = nil
             case .heading(let level, let anchor, let inlines):
                 let id: Int
@@ -260,26 +276,32 @@ private struct DOCXRenderer {
                     bookmarkCount += 1
                     id = bookmarkCount
                 }
-                result += paragraphXML(style: "Heading\(level)", extra: indent(context),
-                                       runs: "<w:bookmarkStart w:id=\"\(id)\" w:name=\"\(bookmarkName(id))\"/>"
-                                           + (try self.inlines(inlines, style: RunStyle(), depth: depth + 1))
-                                           + "<w:bookmarkEnd w:id=\"\(id)\"/>")
+                result += paragraphXML(
+                    style: "Heading\(level)", extra: indent(context),
+                    runs: "<w:bookmarkStart w:id=\"\(id)\" w:name=\"\(bookmarkName(id))\"/>"
+                        + (try self.inlines(inlines, style: RunStyle(), depth: depth + 1))
+                        + "<w:bookmarkEnd w:id=\"\(id)\"/>")
             case .quote(let children):
-                result += try self.blocks(children, context: ParagraphContext(style: "Quote", indent: context.indent),
-                                          depth: depth + 1)
+                result += try self.blocks(
+                    children, context: ParagraphContext(style: "Quote", indent: context.indent),
+                    depth: depth + 1)
             case .alert(let kind, let children):
-                result += paragraphXML(style: "AlertTitle", extra: indent(context),
-                                       runs: run(kind.title, style: RunStyle()))
-                result += try self.blocks(children, context: ParagraphContext(style: "Alert", indent: context.indent),
-                                          depth: depth + 1)
+                result += paragraphXML(
+                    style: "AlertTitle", extra: indent(context),
+                    runs: run(kind.title, style: RunStyle()))
+                result += try self.blocks(
+                    children, context: ParagraphContext(style: "Alert", indent: context.indent),
+                    depth: depth + 1)
             case .code(_, let literal):
                 result += code(literal.droppingFinalLineEnding, context: context)
             case .math(let tex):
-                result += figure(.math(tex: tex, display: true), fallback: tex, as: .mathAsSource, label: "math",
-                                 context: context)
+                result += figure(
+                    .math(tex: tex, display: true), fallback: tex, as: .mathAsSource, label: "math",
+                    context: context)
             case .diagram(let language, let source):
-                result += figure(.diagram(language: language, source: source), fallback: source.droppingFinalLineEnding,
-                                 as: .diagramAsSource, label: language, context: context)
+                result += figure(
+                    .diagram(language: language, source: source), fallback: source.droppingFinalLineEnding,
+                    as: .diagramAsSource, label: language, context: context)
             case .list(let marker, let tight, let items):
                 result += try list(marker, tight: tight, items, context: context, depth: depth)
             case .table(let alignments, let rows):
@@ -313,8 +335,10 @@ private struct DOCXRenderer {
     }
 
     /// A display formula or diagram: a centered picture, or its source as code.
-    private mutating func figure(_ request: ArtifactRequest, fallback: String, as kind: SemanticDiagnostic.Fallback,
-                                 label: String, context: ParagraphContext) -> String {
+    private mutating func figure(
+        _ request: ArtifactRequest, fallback: String, as kind: SemanticDiagnostic.Fallback,
+        label: String, context: ParagraphContext
+    ) -> String {
         if let drawing = picture(request, description: label, style: RunStyle()) {
             return paragraphXML(style: "Figure", extra: indent(context), runs: drawing)
         }
@@ -322,8 +346,10 @@ private struct DOCXRenderer {
         return code(fallback, context: context)
     }
 
-    private mutating func list(_ marker: SemanticListMarker, tight: Bool, _ items: [SemanticListItem],
-                               context: ParagraphContext, depth: Int) throws -> String {
+    private mutating func list(
+        _ marker: SemanticListMarker, tight: Bool, _ items: [SemanticListItem],
+        context: ParagraphContext, depth: Int
+    ) throws -> String {
         let indent = context.indent + 720
         lists.append((marker, indent))
         let number = lists.count
@@ -343,7 +369,8 @@ private struct DOCXRenderer {
     {
         let columns = max(1, alignments.count)
         let columnWidth = Int(maximumWidth * 20) / columns
-        var result = "<w:tbl><w:tblPr><w:tblStyle w:val=\"Grid\"/><w:tblW w:w=\"\(columnWidth * columns)\" w:type=\"dxa\"/>"
+        var result =
+            "<w:tbl><w:tblPr><w:tblStyle w:val=\"Grid\"/><w:tblW w:w=\"\(columnWidth * columns)\" w:type=\"dxa\"/>"
             + "<w:tblLayout w:type=\"fixed\"/><w:tblLook w:val=\"0020\" w:firstRow=\"1\" w:lastRow=\"0\""
             + " w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid>"
             + String(repeating: "<w:gridCol w:w=\"\(columnWidth)\"/>", count: columns) + "</w:tblGrid>"
@@ -362,7 +389,8 @@ private struct DOCXRenderer {
                 }
                 let cell = column < row.cells.count ? row.cells[column] : []
                 let runs = try inlines(cell, style: RunStyle(), depth: depth + 1)
-                result += "<w:tc><w:tcPr><w:tcW w:w=\"\(columnWidth)\" w:type=\"dxa\"/></w:tcPr>"
+                result +=
+                    "<w:tc><w:tcPr><w:tcW w:w=\"\(columnWidth)\" w:type=\"dxa\"/></w:tcPr>"
                     + paragraphXML(style: row.isHeader ? "TableHeader" : "TableText", extra: justification, runs: runs)
                     + "</w:tc>"
             }
@@ -387,7 +415,8 @@ private struct DOCXRenderer {
                 format = "decimal"
                 text = delimiter == .parenthesis ? "%1)" : "%1."
             }
-            result += "<w:abstractNum w:abstractNumId=\"\(index)\"><w:multiLevelType w:val=\"singleLevel\"/>"
+            result +=
+                "<w:abstractNum w:abstractNumId=\"\(index)\"><w:multiLevelType w:val=\"singleLevel\"/>"
                 + "<w:lvl w:ilvl=\"0\"><w:start w:val=\"\(start)\"/><w:numFmt w:val=\"\(format)\"/>"
                 + "<w:lvlText w:val=\"\(text)\"/><w:lvlJc w:val=\"left\"/><w:pPr>"
                 + "<w:ind w:left=\"\(list.indent)\" w:hanging=\"360\"/></w:pPr></w:lvl></w:abstractNum>"
@@ -426,7 +455,8 @@ private struct DOCXRenderer {
             case .link(let destination, let title, let children):
                 result += try link(destination, title: title, children, style: style, depth: depth)
             case .image(let destination, let title, let alt):
-                if let drawing = picture(.image(destination: destination), description: alt, title: title, style: style) {
+                if let drawing = picture(.image(destination: destination), description: alt, title: title, style: style)
+                {
                     result += drawing
                 } else {
                     report(.imageAsText, "No image was supplied for \(destination); its description is written.")
@@ -459,8 +489,10 @@ private struct DOCXRenderer {
         return result
     }
 
-    private mutating func link(_ destination: String, title: String, _ children: [SemanticInline], style: RunStyle,
-                               depth: Int) throws -> String {
+    private mutating func link(
+        _ destination: String, title: String, _ children: [SemanticInline], style: RunStyle,
+        depth: Int
+    ) throws -> String {
         var linked = style
         linked.characterStyle = "Hyperlink"
         let tooltip = title.isEmpty ? "" : " w:tooltip=\"\(escape(title))\""
@@ -495,18 +527,23 @@ private struct DOCXRenderer {
         part = .footnotes
         defer { (maximumWidth, part, range) = (width, savedPart, savedRange) }
         let mark = "<w:r>\(reference.xml)<w:footnoteRef/></w:r>" + run(" ", style: RunStyle())
-        let body = try self.blocks(blocks, context: ParagraphContext(style: "FootnoteText"), depth: depth + 1,
-                                   lead: ("", mark))
-        footnotes.append("<w:footnote w:id=\"\(id)\">"
-            + (blocks.isEmpty ? paragraphXML(style: "FootnoteText", extra: "", runs: mark) : body) + "</w:footnote>")
+        let body = try self.blocks(
+            blocks, context: ParagraphContext(style: "FootnoteText"), depth: depth + 1,
+            lead: ("", mark))
+        footnotes.append(
+            "<w:footnote w:id=\"\(id)\">"
+                + (blocks.isEmpty ? paragraphXML(style: "FootnoteText", extra: "", runs: mark) : body) + "</w:footnote>"
+        )
         return "<w:r>\(reference.xml)<w:footnoteReference w:id=\"\(id)\"/></w:r>"
     }
 
     // MARK: Pictures
 
     /// An inline drawing for an artifact, or nil if no PNG or JPEG was supplied.
-    private mutating func picture(_ request: ArtifactRequest, description: String, title: String = "",
-                                  style: RunStyle) -> String? {
+    private mutating func picture(
+        _ request: ArtifactRequest, description: String, title: String = "",
+        style: RunStyle
+    ) -> String? {
         guard let artifact = artifacts.artifact(for: request, in: [.png, .jpeg]) else { return nil }
         var size = artifact.size
         if size == nil, let pixels = RasterDimensions(artifact.data, format: artifact.format) {
@@ -519,7 +556,8 @@ private struct DOCXRenderer {
         let height = emu(size.height * scale)
         var extensions = ""
         if let vector = artifacts.artifact(for: request, in: [.svg]) {
-            extensions = "<a:extLst><a:ext uri=\"{96DAC541-7B7A-43D3-8B79-37D633B846F1}\"><asvg:svgBlip"
+            extensions =
+                "<a:extLst><a:ext uri=\"{96DAC541-7B7A-43D3-8B79-37D633B846F1}\"><asvg:svgBlip"
                 + " xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\""
                 + " r:embed=\"\(embed(vector))\"/></a:ext></a:extLst>"
         }
@@ -602,8 +640,10 @@ private struct DOCXRenderer {
     private mutating func sanitized(_ value: String) -> String {
         let (clean, replaced) = XMLText.sanitize(value)
         if replaced {
-            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter,
-                message: "A character XML cannot contain was replaced.", byteRange: range))
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .invalidCharacter,
+                    message: "A character XML cannot contain was replaced.", byteRange: range))
         }
         return clean
     }
@@ -642,8 +682,10 @@ private enum OOXML {
 
     static func styles(_ options: DOCXOptions) -> String {
         let size = options.bodyFontSize * 2
-        func paragraph(_ id: String, _ name: String, basedOn: String? = "Normal", properties: String = "",
-                       run: String = "") -> String {
+        func paragraph(
+            _ id: String, _ name: String, basedOn: String? = "Normal", properties: String = "",
+            run: String = ""
+        ) -> String {
             "<w:style w:type=\"paragraph\" w:styleId=\"\(id)\"><w:name w:val=\"\(name)\"/>"
                 + (basedOn.map { "<w:basedOn w:val=\"\($0)\"/>" } ?? "")
                 + (properties.isEmpty ? "" : "<w:pPr>\(properties)</w:pPr>")
@@ -651,35 +693,44 @@ private enum OOXML {
         }
         let mono = "<w:rFonts w:ascii=\"\(monoFont)\" w:hAnsi=\"\(monoFont)\" w:cs=\"\(monoFont)\"/>"
         let alertBorder = "<w:pBdr><w:left w:val=\"single\" w:sz=\"18\" w:space=\"8\" w:color=\"4078C0\"/></w:pBdr>"
-        var xml = header + "<w:styles \(namespaces)><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"\(bodyFont)\""
+        var xml =
+            header + "<w:styles \(namespaces)><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"\(bodyFont)\""
             + " w:hAnsi=\"\(bodyFont)\" w:eastAsia=\"\(bodyFont)\" w:cs=\"\(bodyFont)\"/><w:sz w:val=\"\(size)\"/>"
             + "<w:szCs w:val=\"\(size)\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"120\"/>"
             + "</w:pPr></w:pPrDefault></w:docDefaults>"
         xml += "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
         for level in 1...6 {
             let pointSize = ([20, 17, 15, 13, 12, 11][level - 1] + options.bodyFontSize - 11) * 2
-            xml += paragraph("Heading\(level)", "heading \(level)",
-                             properties: "<w:keepNext/>" + (options.headingPageBreak ? "<w:pageBreakBefore/>" : "")
-                                 + "<w:spacing w:before=\"240\" w:after=\"80\"/><w:outlineLvl w:val=\"\(level - 1)\"/>",
-                             run: "<w:b/><w:sz w:val=\"\(pointSize)\"/><w:szCs w:val=\"\(pointSize)\"/>")
+            xml += paragraph(
+                "Heading\(level)", "heading \(level)",
+                properties: "<w:keepNext/>" + (options.headingPageBreak ? "<w:pageBreakBefore/>" : "")
+                    + "<w:spacing w:before=\"240\" w:after=\"80\"/><w:outlineLvl w:val=\"\(level - 1)\"/>",
+                run: "<w:b/><w:sz w:val=\"\(pointSize)\"/><w:szCs w:val=\"\(pointSize)\"/>")
         }
         xml += paragraph("Quote", "Quote", properties: "<w:ind w:left=\"432\"/>", run: "<w:i/>")
         xml += paragraph("Alert", "Alert", properties: alertBorder + "<w:ind w:left=\"432\"/>")
         xml += paragraph("AlertTitle", "Alert Title", basedOn: "Alert", properties: "<w:keepNext/>", run: "<w:b/>")
-        xml += paragraph("Code", "Code", properties: "<w:spacing w:after=\"120\" w:line=\"240\" w:lineRule=\"auto\"/>",
-                         run: mono + "<w:sz w:val=\"\(size - 2)\"/><w:szCs w:val=\"\(size - 2)\"/>")
+        xml += paragraph(
+            "Code", "Code", properties: "<w:spacing w:after=\"120\" w:line=\"240\" w:lineRule=\"auto\"/>",
+            run: mono + "<w:sz w:val=\"\(size - 2)\"/><w:szCs w:val=\"\(size - 2)\"/>")
         xml += paragraph("Figure", "Figure", properties: "<w:jc w:val=\"center\"/>")
-        xml += paragraph("Rule", "Horizontal Rule", properties:
-            "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"888888\"/></w:pBdr>")
+        xml += paragraph(
+            "Rule", "Horizontal Rule",
+            properties:
+                "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"888888\"/></w:pBdr>")
         xml += paragraph("TableText", "Table Text", properties: "<w:spacing w:after=\"0\"/>")
         xml += paragraph("TableHeader", "Table Header", basedOn: "TableText", run: "<w:b/>")
-        xml += paragraph("FootnoteText", "footnote text", properties: "<w:spacing w:after=\"0\"/>",
-                         run: "<w:sz w:val=\"\(size - 4)\"/><w:szCs w:val=\"\(size - 4)\"/>")
-        xml += "<w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/>"
+        xml += paragraph(
+            "FootnoteText", "footnote text", properties: "<w:spacing w:after=\"0\"/>",
+            run: "<w:sz w:val=\"\(size - 4)\"/><w:szCs w:val=\"\(size - 4)\"/>")
+        xml +=
+            "<w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/>"
             + "<w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>"
-        xml += "<w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/>"
+        xml +=
+            "<w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/>"
             + "<w:rPr><w:color w:val=\"0563C1\"/><w:u w:val=\"single\"/></w:rPr></w:style>"
-        xml += "<w:style w:type=\"table\" w:styleId=\"Grid\"><w:name w:val=\"Table Grid\"/><w:tblPr><w:tblBorders>"
+        xml +=
+            "<w:style w:type=\"table\" w:styleId=\"Grid\"><w:name w:val=\"Table Grid\"/><w:tblPr><w:tblBorders>"
             + ["top", "left", "bottom", "right", "insideH", "insideV"].map {
                 "<w:\($0) w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"AAAAAA\"/>"
             }.joined()

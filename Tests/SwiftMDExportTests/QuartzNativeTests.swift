@@ -14,9 +14,10 @@ import Testing
 @Test @MainActor func installedQuartzFilterCandidatePreservesSimplePageGeometry() throws {
     // Real SDK filter execution, only if this actual OS has a system size
     // filter. The explicit guard reports an unavailable filter, not a pass.
-    let profile = try #require(QuartzPDFOutput.profiles().first {
-        $0.id == "Reduce File Size.qfilter"
-    }, "Install/identify the actual system Reduce File Size filter for this acceptance gate.")
+    let profile = try #require(
+        QuartzPDFOutput.profiles().first {
+            $0.id == "Reduce File Size.qfilter"
+        }, "Install/identify the actual system Reduce File Size filter for this acceptance gate.")
     let storage = NSMutableData()
     let consumer = try #require(CGDataConsumer(data: storage as CFMutableData))
     var box = CGRect(x: 0, y: 0, width: 200, height: 300)

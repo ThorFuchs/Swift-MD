@@ -30,12 +30,15 @@ public enum PDFOutputWriter {
         }
     }
 
-    public static func make(_ data: Data, expectedPageCount: Int,
-                            selection: ExportPageSelection = .all,
-                            optimization: PDFOutputOptimization = .original) throws -> PDFOutputResult {
+    public static func make(
+        _ data: Data, expectedPageCount: Int,
+        selection: ExportPageSelection = .all,
+        optimization: PDFOutputOptimization = .original
+    ) throws -> PDFOutputResult {
         try Task.checkCancellation()
         guard let original = PDFDocument(data: data), expectedPageCount > 0,
-              original.pageCount == expectedPageCount else { throw Failure.invalidPDF }
+            original.pageCount == expectedPageCount
+        else { throw Failure.invalidPDF }
         if selection == .all && optimization == .original {
             return PDFOutputResult(data: data, pageCount: original.pageCount, rewritten: false, subset: false)
         }
@@ -50,8 +53,10 @@ public enum PDFOutputWriter {
             let rotation: Int
             let text: String?
             init(_ page: PDFPage) {
-                media = page.bounds(for: .mediaBox); crop = page.bounds(for: .cropBox)
-                rotation = page.rotation; text = page.string
+                media = page.bounds(for: .mediaBox)
+                crop = page.bounds(for: .cropBox)
+                rotation = page.rotation
+                text = page.string
             }
             func matches(_ page: PDFPage) -> Bool {
                 media == page.bounds(for: .mediaBox) && crop == page.bounds(for: .cropBox)
@@ -80,7 +85,8 @@ public enum PDFOutputWriter {
             }
         }
         guard let encoded = selected.dataRepresentation(options: options),
-              let decoded = PDFDocument(data: encoded) else { throw Failure.invalidPDF }
+            let decoded = PDFDocument(data: encoded)
+        else { throw Failure.invalidPDF }
         try Task.checkCancellation()
         guard decoded.pageCount == records.count else { throw Failure.changedPDF }
         for (index, record) in records.enumerated() {

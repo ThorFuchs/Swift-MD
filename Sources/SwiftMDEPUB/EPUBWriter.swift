@@ -46,8 +46,10 @@ public struct EPUBOptions: Sendable {
     public var includesSource: Bool
 
     /// Creates options.
-    public init(html: HTMLOptions = HTMLOptions(), stylesheet: String = EPUBWriter.defaultStylesheet,
-                includesSource: Bool = false) {
+    public init(
+        html: HTMLOptions = HTMLOptions(), stylesheet: String = EPUBWriter.defaultStylesheet,
+        includesSource: Bool = false
+    ) {
         self.html = html
         self.stylesheet = stylesheet
         self.includesSource = includesSource
@@ -99,8 +101,8 @@ public struct EPUBWriter: Sendable {
     {
         let title = metadata.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, XMLText.isValid(title), XMLText.isValid(metadata.identifier),
-              !metadata.identifier.isEmpty, metadata.author.map(XMLText.isValid) ?? true,
-              metadata.language.range(of: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", options: .regularExpression) != nil
+            !metadata.identifier.isEmpty, metadata.author.map(XMLText.isValid) ?? true,
+            metadata.language.range(of: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", options: .regularExpression) != nil
         else { throw EPUBError.invalidMetadata }
 
         var html = options.html
@@ -113,7 +115,8 @@ public struct EPUBWriter: Sendable {
         }
         let language = XMLText.escape(metadata.language)
         let escapedTitle = XMLText.escape(title)
-        let content = Self.header + "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\""
+        let content =
+            Self.header + "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\""
             + " xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"\(language)\" xml:lang=\"\(language)\">\n"
             + "<head>\n<meta charset=\"utf-8\"/>\n<title>\(escapedTitle)</title>\n"
             + "<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body>\n"
@@ -125,14 +128,17 @@ public struct EPUBWriter: Sendable {
         let modified = formatter.string(from: metadata.modified)
         // Text escaped by the writer can never contain `<math`, so only MathML artifacts can.
         let mathML = content.contains("<math") ? " properties=\"mathml\"" : ""
-        var manifest = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+        var manifest =
+            "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
             + "<item id=\"content\" href=\"content.xhtml\" media-type=\"application/xhtml+xml\"\(mathML)/>"
             + "<item id=\"style\" href=\"style.css\" media-type=\"text/css\"/>"
         for (index, resource) in body.value.resources.enumerated() {
-            manifest += "<item id=\"image-\(index + 1)\" href=\"images/\(resource.name)\""
+            manifest +=
+                "<item id=\"image-\(index + 1)\" href=\"images/\(resource.name)\""
                 + " media-type=\"\(resource.format.rawValue)\"/>"
         }
-        var metadataXML = "<dc:identifier id=\"publication-id\">\(XMLText.escape(metadata.identifier))</dc:identifier>"
+        var metadataXML =
+            "<dc:identifier id=\"publication-id\">\(XMLText.escape(metadata.identifier))</dc:identifier>"
             + "<dc:title>\(escapedTitle)</dc:title><dc:language>\(language)</dc:language>"
             + (metadata.author.map { "<dc:creator>\(XMLText.escape($0))</dc:creator>" } ?? "")
             + "<meta property=\"dcterms:modified\">\(modified)</meta>"
@@ -141,16 +147,19 @@ public struct EPUBWriter: Sendable {
             // A linked resource is part of the package but not of the reading order.
             metadataXML += "<link rel=\"alternate\" href=\"source.md\" media-type=\"text/markdown\"/>"
         }
-        let package = Self.header + "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\""
+        let package =
+            Self.header + "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\""
             + " unique-identifier=\"publication-id\" xml:lang=\"\(language)\">"
             + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\(metadataXML)</metadata>"
             + "<manifest>\(manifest)</manifest><spine><itemref idref=\"content\"/></spine></package>\n"
-        let navigation = Self.header + "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\""
+        let navigation =
+            Self.header + "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\""
             + " xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"\(language)\" xml:lang=\"\(language)\">\n"
             + "<head>\n<meta charset=\"utf-8\"/>\n<title>\(escapedTitle)</title>\n</head>\n<body>\n"
             + "<nav epub:type=\"toc\" id=\"toc\">\n<h1>\(escapedTitle)</h1>\n"
             + Self.outline(document.headings, title: escapedTitle) + "\n</nav>\n</body>\n</html>\n"
-        let container = Self.header
+        let container =
+            Self.header
             + "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
             + "<rootfile full-path=\"EPUB/package.opf\" media-type=\"application/oebps-package+xml\"/>"
             + "</rootfiles></container>\n"
@@ -197,7 +206,8 @@ public struct EPUBWriter: Sendable {
                 }
             }
             let text = heading.text.isEmpty ? heading.anchor : heading.text
-            result += "\n<li><a href=\"content.xhtml#\(XMLText.escape(heading.anchor))\">"
+            result +=
+                "\n<li><a href=\"content.xhtml#\(XMLText.escape(heading.anchor))\">"
                 + "\(XMLText.escape(XMLText.sanitize(text).text))</a>"
         }
         result += "</li>"

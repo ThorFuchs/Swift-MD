@@ -25,18 +25,22 @@ public struct SemanticXMLWriter: Sendable {
         var result = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<document xmlns=\"\(Self.namespace)\">\n"
         result += try renderer.blocks(document.blocks, indent: "  ")
         for footnote in document.footnotes {
-            result += "  <footnote number=\"\(footnote.number)\" label=\"\(renderer.escape(footnote.label))\">\n"
+            result +=
+                "  <footnote number=\"\(footnote.number)\" label=\"\(renderer.escape(footnote.label))\">\n"
                 + (try renderer.blocks(footnote.blocks, indent: "    ")) + "  </footnote>\n"
         }
         for diagnostic in document.diagnostics {
-            result += "  <diagnostic code=\"\(diagnostic.code.rawValue)\"\(renderer.range(diagnostic.byteRange))>"
+            result +=
+                "  <diagnostic code=\"\(diagnostic.code.rawValue)\"\(renderer.range(diagnostic.byteRange))>"
                 + renderer.escape(diagnostic.message) + "</diagnostic>\n"
         }
         result += "</document>\n"
         var diagnostics = document.diagnostics
         if renderer.replaced {
-            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter,
-                message: "A character XML cannot contain was replaced.", byteRange: nil))
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .invalidCharacter,
+                    message: "A character XML cannot contain was replaced.", byteRange: nil))
         }
         return WriterOutput(value: result, diagnostics: diagnostics)
     }
@@ -55,12 +59,14 @@ private struct XMLRenderer {
             case .paragraph(let inlines):
                 result += "\(indent)<paragraph\(position)>\(self.inlines(inlines))</paragraph>\n"
             case .heading(let level, let anchor, let inlines):
-                result += "\(indent)<heading level=\"\(level)\" anchor=\"\(escape(anchor))\"\(position)>"
+                result +=
+                    "\(indent)<heading level=\"\(level)\" anchor=\"\(escape(anchor))\"\(position)>"
                     + "\(self.inlines(inlines))</heading>\n"
             case .quote(let children):
                 result += "\(indent)<quote\(position)>\n\(try self.blocks(children, indent: inner))\(indent)</quote>\n"
             case .alert(let kind, let children):
-                result += "\(indent)<alert kind=\"\(escape(kind.rawValue))\"\(position)>\n"
+                result +=
+                    "\(indent)<alert kind=\"\(escape(kind.rawValue))\"\(position)>\n"
                     + "\(try self.blocks(children, indent: inner))\(indent)</alert>\n"
             case .code(let language, let literal):
                 let attribute = language.map { " language=\"\(escape($0))\"" } ?? ""
@@ -75,12 +81,14 @@ private struct XMLRenderer {
                 case .bullet:
                     attributes = "type=\"bullet\""
                 case .ordered(let start, let delimiter):
-                    attributes = "type=\"ordered\" start=\"\(start)\" delimiter=\"\(delimiter == .parenthesis ? ")" : ".")\""
+                    attributes =
+                        "type=\"ordered\" start=\"\(start)\" delimiter=\"\(delimiter == .parenthesis ? ")" : ".")\""
                 }
                 result += "\(indent)<list \(attributes) tight=\"\(tight)\"\(position)>\n"
                 for item in items {
                     let task = item.task.map { " task=\"\($0 ? "checked" : "unchecked")\"" } ?? ""
-                    result += "\(inner)<item\(task)>\n\(try self.blocks(item.blocks, indent: inner + "  "))\(inner)</item>\n"
+                    result +=
+                        "\(inner)<item\(task)>\n\(try self.blocks(item.blocks, indent: inner + "  "))\(inner)</item>\n"
                 }
                 result += "\(indent)</list>\n"
             case .table(let alignments, let rows):
@@ -96,7 +104,8 @@ private struct XMLRenderer {
                     result += "\(inner)<column align=\"\(value)\"/>\n"
                 }
                 for row in rows {
-                    result += "\(inner)<row\(row.isHeader ? " header=\"true\"" : "")>"
+                    result +=
+                        "\(inner)<row\(row.isHeader ? " header=\"true\"" : "")>"
                         + row.cells.map { "<cell>\(self.inlines($0))</cell>" }.joined() + "</row>\n"
                 }
                 result += "\(indent)</table>\n"
@@ -124,10 +133,12 @@ private struct XMLRenderer {
             case .strikethrough(let children):
                 result += "<strikethrough>\(self.inlines(children))</strikethrough>"
             case .link(let destination, let title, let children):
-                result += "<link destination=\"\(escape(destination))\" title=\"\(escape(title))\">"
+                result +=
+                    "<link destination=\"\(escape(destination))\" title=\"\(escape(title))\">"
                     + "\(self.inlines(children))</link>"
             case .image(let destination, let title, let alt):
-                result += "<image destination=\"\(escape(destination))\" title=\"\(escape(title))\">"
+                result +=
+                    "<image destination=\"\(escape(destination))\" title=\"\(escape(title))\">"
                     + "\(escape(alt))</image>"
             case .math(let tex):
                 result += "<math>\(escape(tex))</math>"

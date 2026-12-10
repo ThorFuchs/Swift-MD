@@ -62,8 +62,10 @@ public struct SemanticDiagnostic: Sendable, Hashable {
     }
 
     /// A fallback diagnostic.
-    public static func fallback(_ fallback: Fallback, _ message: String,
-                                byteRange: MarkdownByteRange? = nil) -> Self {
+    public static func fallback(
+        _ fallback: Fallback, _ message: String,
+        byteRange: MarkdownByteRange? = nil
+    ) -> Self {
         Self(code: .fallback, fallback: fallback, message: message, byteRange: byteRange)
     }
 }

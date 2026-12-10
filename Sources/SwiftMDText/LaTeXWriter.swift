@@ -83,8 +83,9 @@ public struct LaTeXWriter: Sendable {
     {
         var renderer = LaTeXRenderer(document: document, artifacts: artifacts)
         let body = try renderer.blocks(document.blocks, depth: 0)
-        return WriterOutput(value: LaTeXDocument(body: body.isEmpty ? "" : body + "\n", files: renderer.files),
-                            diagnostics: document.diagnostics + renderer.diagnostics)
+        return WriterOutput(
+            value: LaTeXDocument(body: body.isEmpty ? "" : body + "\n", files: renderer.files),
+            diagnostics: document.diagnostics + renderer.diagnostics)
     }
 }
 
@@ -132,8 +133,9 @@ private struct LaTeXRenderer {
             case .quote(let children):
                 parts.append("\\begin{quote}\n\(try self.blocks(children, depth: depth + 1))\n\\end{quote}")
             case .alert(let kind, let children):
-                parts.append("\\begin{quote}\n\\textbf{\(escape(kind.title))}\\par\n"
-                    + (try self.blocks(children, depth: depth + 1)) + "\n\\end{quote}")
+                parts.append(
+                    "\\begin{quote}\n\\textbf{\(escape(kind.title))}\\par\n"
+                        + (try self.blocks(children, depth: depth + 1)) + "\n\\end{quote}")
             case .code(_, let literal):
                 parts.append(code(literal.droppingFinalLineEnding))
             case .math(let tex):
@@ -144,7 +146,9 @@ private struct LaTeXRenderer {
                 } else if let picture = picture(.math(tex: tex, display: true)) {
                     parts.append("\\begin{center}\n\(picture)\n\\end{center}")
                 } else {
-                    report(.mathAsSource, "The formula uses a command LaTeX output does not allow; its TeX is written as code.")
+                    report(
+                        .mathAsSource,
+                        "The formula uses a command LaTeX output does not allow; its TeX is written as code.")
                     parts.append(code(tex))
                 }
             case .diagram(let language, let source):
@@ -321,12 +325,14 @@ private struct LaTeXRenderer {
             filePaths[artifact.data] = path
             files.append((path, artifact.data))
         }
-        let width = size.map {
-            String(format: "width=%.2fpt", locale: Locale(identifier: "en_US_POSIX"), min($0.width, textWidth))
-        } ?? "width=\\linewidth"
+        let width =
+            size.map {
+                String(format: "width=%.2fpt", locale: Locale(identifier: "en_US_POSIX"), min($0.width, textWidth))
+            } ?? "width=\\linewidth"
         var result = "\\includegraphics[\(width)]{\(path)}"
         if let baseline = artifact.baseline {
-            result = "\\raisebox{-\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), baseline))pt}{\(result)}"
+            result =
+                "\\raisebox{-\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), baseline))pt}{\(result)}"
         }
         return result
     }
@@ -352,7 +358,7 @@ private struct LaTeXRenderer {
                 var close = end
                 while close < characters.count, characters[close] != "}" { close += 1 }
                 guard end < characters.count, characters[end] == "{", close < characters.count,
-                      Self.mathEnvironments.contains(String(characters[(end + 1)..<close]))
+                    Self.mathEnvironments.contains(String(characters[(end + 1)..<close]))
                 else { return false }
             }
             index = max(end, index + 2)
@@ -402,8 +408,10 @@ private struct LaTeXRenderer {
         // The same characters XML cannot carry are control characters TeX would read as commands.
         let (clean, replaced) = XMLText.sanitize(value)
         if replaced {
-            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter, message: "A control character was replaced.",
-                                                  byteRange: range))
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .invalidCharacter, message: "A control character was replaced.",
+                    byteRange: range))
         }
         return clean
     }
