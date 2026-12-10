@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "SwiftMDEPUB", targets: ["SwiftMDEPUB"]),
         .library(name: "SwiftMDODT", targets: ["SwiftMDODT"]),
         .library(name: "SwiftMDDOCX", targets: ["SwiftMDDOCX"]),
+        .library(name: "SwiftMDText", targets: ["SwiftMDText"]),
         .library(name: "SwiftMDExport", targets: ["SwiftMDExport"]),
     ],
     dependencies: [
@@ -24,7 +25,8 @@ let package = Package(
         .target(name: "SwiftMDEPUB", dependencies: ["SwiftMD", "SwiftMDHTML"]),
         .target(name: "SwiftMDODT", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDDOCX", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
-        .target(name: "SwiftMDExport"),
+        .target(name: "SwiftMDText", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
+        .target(name: "SwiftMDExport", dependencies: ["SwiftMD", "SwiftMDHTML"]),
         .target(name: "SwiftMDTestSupport", dependencies: ["SwiftMD"], path: "Tests/SwiftMDTestSupport"),
         .testTarget(name: "SwiftMDTests", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .testTarget(name: "SwiftMDHTMLTests", dependencies: ["SwiftMDHTML", "SwiftMD", "SwiftMDTestSupport"]),
@@ -32,7 +34,8 @@ let package = Package(
         .testTarget(name: "SwiftMDEPUBTests", dependencies: ["SwiftMDEPUB", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDODTTests", dependencies: ["SwiftMDODT", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDDOCXTests", dependencies: ["SwiftMDDOCX", "SwiftMD", "SwiftMDTestSupport"]),
-        .testTarget(name: "SwiftMDExportTests", dependencies: ["SwiftMDExport"]),
+        .testTarget(name: "SwiftMDTextTests", dependencies: ["SwiftMDText", "SwiftMD", "SwiftMDTestSupport"]),
+        .testTarget(name: "SwiftMDExportTests", dependencies: ["SwiftMDExport", "SwiftMDHTML", "SwiftMD", "SwiftMDTestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

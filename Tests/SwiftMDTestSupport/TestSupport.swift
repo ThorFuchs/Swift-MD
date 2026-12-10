@@ -129,6 +129,33 @@ public enum TestSupport {
         #endif
     }
 
+    /// Compiles a LaTeX document with `pdflatex` and returns the PDF's text, or
+    /// nil when `pdflatex` or `pdftotext` is not installed.
+    ///
+    /// - Throws: ``ToolFailure`` with the log when compilation fails.
+    public static func latexText(_ source: String, files: [(path: String, data: Data)] = []) throws -> String? {
+        #if os(macOS) || os(Linux)
+        guard let latex = executable("pdflatex"), let pdftotext = executable("pdftotext") else { return nil }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data(source.utf8).write(to: directory.appendingPathComponent("main.tex"))
+        for file in files {
+            let url = directory.appendingPathComponent(file.path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try file.data.write(to: url)
+        }
+        let arguments = ["-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape",
+                         "-output-directory", directory.path, directory.appendingPathComponent("main.tex").path]
+        // Twice, so references resolve.
+        try run(latex, arguments, in: directory)
+        try run(latex, arguments, in: directory)
+        return try run(pdftotext, ["-layout", directory.appendingPathComponent("main.pdf").path, "-"])
+        #else
+        return nil
+        #endif
+    }
+
     /// A command-line tool that failed, with its error output.
     public struct ToolFailure: Error, CustomStringConvertible {
         public let description: String
@@ -141,8 +168,9 @@ public enum TestSupport {
     }
 
     @discardableResult
-    private static func run(_ tool: String, _ arguments: [String]) throws -> String {
+    private static func run(_ tool: String, _ arguments: [String], in directory: URL? = nil) throws -> String {
         let process = Process()
+        if let directory { process.currentDirectoryURL = directory }
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
         let output = Pipe()

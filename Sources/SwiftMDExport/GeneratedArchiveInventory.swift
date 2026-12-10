@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SwiftMDHTML
 
 /// Inventory of our bounded, generated containers. Never extracts files or
 /// follows paths/URLs. ZIP is deliberately the stored-only subset produced
-/// by SwiftMDExport, EPUB, DOCX and ODT; no arbitrary archive reader.
+/// by Swift-MD's writers and `StoredZIPArchive`; no arbitrary archive reader.
 public enum GeneratedArchiveKind: Sendable { case storedZIP, webArchive, mhtml, warc }
 
 public struct GeneratedArchiveEntry: Identifiable, Equatable, Sendable {
@@ -29,7 +30,7 @@ public struct GeneratedArchiveInventory: Equatable, Sendable {
     }
 
     public static func inspect(_ data: Data, kind: GeneratedArchiveKind) throws -> Self {
-        guard data.count <= 64 * 1024 * 1024 else { throw Failure.budget }
+        guard data.count <= 256 * 1024 * 1024 else { throw Failure.budget }
         try Task.checkCancellation()
         switch kind {
         case .storedZIP: return try zip(data)
@@ -107,10 +108,10 @@ public struct GeneratedArchiveInventory: Equatable, Sendable {
     }
 
     private static func webName(_ location: String) throws -> String {
-        guard location.hasPrefix(WebPageExport.origin), location.utf8.count <= 256 else {
+        guard location.hasPrefix(HTMLWriter.archiveOrigin), location.utf8.count <= 256 else {
             throw Failure.invalid
         }
-        let name = String(location.dropFirst(WebPageExport.origin.count))
+        let name = String(location.dropFirst(HTMLWriter.archiveOrigin.count))
         guard safePath(name) else { throw Failure.invalid }
         return name
     }
@@ -120,7 +121,7 @@ public struct GeneratedArchiveInventory: Equatable, Sendable {
               let root = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let main = root["WebMainResource"] as? [String: Any],
               let assets = root["WebSubresources"] as? [[String: Any]],
-              assets.count <= 128, (root["WebSubframeArchives"] as? [Any])?.isEmpty == true else {
+              assets.count <= 1024, (root["WebSubframeArchives"] as? [Any])?.isEmpty ?? true else {
             throw Failure.invalid
         }
         let entries = try ([main] + assets).map { item -> GeneratedArchiveEntry in
@@ -160,12 +161,11 @@ public struct GeneratedArchiveInventory: Equatable, Sendable {
         let data = Data(original)
         let (top, start) = try header(data, from: 0)
         let lines = top.components(separatedBy: "\r\n")
-        guard lines.count == 4, lines[0] == "MIME-Version: 1.0",
-              lines[1] == "Content-Type: multipart/related;", lines[2] == " type=\"text/html\";",
-              lines[3].hasPrefix(" boundary=\""), lines[3].hasSuffix("\"") else { throw Failure.unsupported }
-        let boundary = String(lines[3].dropFirst(11).dropLast())
-        guard boundary.hasPrefix("vm-"), boundary.utf8.count == 39,
-              UUID(uuidString: String(boundary.dropFirst(3))) != nil else { throw Failure.invalid }
+        let prefix = "Content-Type: multipart/related; type=\"text/html\"; boundary=\""
+        guard lines.count == 2, lines[0] == "MIME-Version: 1.0", lines[1].hasPrefix(prefix), lines[1].hasSuffix("\"")
+        else { throw Failure.unsupported }
+        let boundary = String(lines[1].dropFirst(prefix.count).dropLast())
+        guard (1...70).contains(boundary.utf8.count), !boundary.contains("\"") else { throw Failure.invalid }
         let marker = Data(("--" + boundary).utf8)
         let next = Data(("\r\n--" + boundary).utf8)
         var cursor = start, entries: [GeneratedArchiveEntry] = []
@@ -179,7 +179,7 @@ public struct GeneratedArchiveInventory: Equatable, Sendable {
                 return try result(entries, "Generated MIME boundaries, resource locations and decoded base64 payload lengths. Replay not validated.")
             }
             guard cursor <= data.count - 2, data[cursor..<cursor+2] == Data("\r\n".utf8),
-                  entries.count < 129 else { throw Failure.invalid }
+                  entries.count < 1025 else { throw Failure.invalid }
             let (h, body) = try header(data, from: cursor+2)
             let f = try fields(h.components(separatedBy: "\r\n"))
             guard f["content-transfer-encoding"] == "base64",
@@ -199,7 +199,7 @@ public struct GeneratedArchiveInventory: Equatable, Sendable {
         var infoID: String?
         while cursor < data.count {
             try Task.checkCancellation()
-            guard entries.count < 130 else { throw Failure.budget }
+            guard entries.count < 1026 else { throw Failure.budget }
             let (h, body) = try header(data, from: cursor)
             let lines = h.components(separatedBy: "\r\n")
             guard lines.first == "WARC/1.1" else { throw Failure.unsupported }

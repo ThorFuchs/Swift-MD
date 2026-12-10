@@ -21,21 +21,3 @@ import Testing
         try ExportBitmapDimensions(widthPoints: .infinity, heightPoints: 1, rotation: 0, dpi: 72)
     }
 }
-
-@Test func packagingIsBoundedAndDeterministicWhereSpecified() throws {
-    let parts = [("main.typ", Data("Grüße".utf8)), ("theme.typ", Data("theme".utf8))]
-    let zip = try ExportPackageZIP.encode(parts)
-    #expect(zip == (try ExportPackageZIP.encode(parts)))
-    #expect(throws: ExportPackageZIP.Failure.invalidEntry) { try ExportPackageZIP.encode([("a",Data()),("A",Data())]) }
-    #expect(throws: ExportPackageZIP.Failure.invalidEntry) { try ExportPackageZIP.encode([("../a",Data())]) }
-    let html = Data("<html>Grüße</html>".utf8)
-    let raster = WebPageExport.Raster(index: 1, isPNG: true, bytes: Data([1,2,3]))
-    #expect(throws: WebPageExportError.invalidHTML) {
-        try WebPageExport(standaloneHTML: html, archiveHTML: html, rasters: [raster,raster], unresolvedMediaCount: 0, hasInertLinks: false)
-    }
-    let page = try WebPageExport(externalHTML: html)
-    #expect(try page.encode(.html) == html)
-    let archive = try #require(PropertyListSerialization.propertyList(from: page.encode(.webArchive), format: nil) as? [String:Any])
-    let main = try #require(archive["WebMainResource"] as? [String:Any])
-    #expect(main["WebResourceData"] as? Data == html)
-}

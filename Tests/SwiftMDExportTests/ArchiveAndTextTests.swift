@@ -1,10 +1,14 @@
 import Foundation
+import SwiftMD
+import SwiftMDHTML
+import SwiftMDTestSupport
 import Testing
+
 @testable import SwiftMDExport
 
 @Test func storedInventoryChecksBothHeadersPayloadAndCRC() throws {
     let parts = [("main.typ", Data("Grüße 🦊".utf8)), ("theme.typ", Data("theme".utf8)), ("empty", Data())]
-    let archive = try ExportPackageZIP.encode(parts)
+    let archive = try StoredZIPArchive.encode(parts.map { (name: $0.0, data: $0.1) })
     let inventory = try GeneratedArchiveInventory.inspect(archive, kind: .storedZIP)
     #expect(inventory.entries.map(\.name) == parts.map(\.0))
     #expect(inventory.entries.map(\.byteCount) == parts.map { $0.1.count })
@@ -15,7 +19,7 @@ import Testing
         try GeneratedArchiveInventory.inspect(changed, kind: .storedZIP)
     }
     changed = archive
-    let directory = try #require(changed.range(of: Data([0x50,0x4b,0x01,0x02])))
+    let directory = try #require(changed.range(of: Data([0x50, 0x4b, 0x01, 0x02])))
     changed[directory.lowerBound + 42] = 1
     #expect(throws: GeneratedArchiveInventory.Failure.invalid) {
         try GeneratedArchiveInventory.inspect(changed, kind: .storedZIP)
@@ -27,33 +31,19 @@ import Testing
     }
 }
 
-@Test func webArchiveInventoriesReadActualContainers() throws {
-    let raster = WebPageExport.Raster(index: 1, isPNG: true, bytes: Data([1,2,3,4,5]))
-    let html = Data("<html>Grüße 🦊</html>".utf8)
-    let page = try WebPageExport(standaloneHTML: html, archiveHTML: html, rasters: [raster],
-                                 unresolvedMediaCount: 0, hasInertLinks: false)
-    for (encoding, kind): (WebPageExportEncoding, GeneratedArchiveKind) in [(.webArchive,.webArchive),(.mhtml,.mhtml),(.warc,.warc)] {
-        let bytes = try page.encode(encoding)
+@Test func webArchiveInventoriesReadTheHTMLWritersContainers() throws {
+    var artifacts = ArtifactStore()
+    artifacts.add(Artifact(data: TestSupport.png, format: .png), for: .image(destination: "a.png"))
+    let document = try SemanticDocument(markdown: "# Grüße 🦊\n\n![a](a.png)\n")
+    let containers: [(HTMLContainer, GeneratedArchiveKind)] = [(.webArchive, .webArchive), (.mhtml, .mhtml), (.warc, .warc)]
+    for (container, kind) in containers {
+        let bytes = try HTMLWriter().page(document, title: "T", artifacts: artifacts, container: container).value
         let inventory = try GeneratedArchiveInventory.inspect(bytes, kind: kind)
-        #expect(inventory.entries.suffix(2).map(\.name) == ["index.html", "assets/1.png"])
-        #expect(inventory.entries.suffix(2).map(\.byteCount) == [html.count, raster.bytes.count])
+        #expect(inventory.entries.suffix(2).map(\.name) == ["index.html", "assets/image-0001.png"])
+        #expect(inventory.entries.last?.byteCount == TestSupport.png.count)
         #expect(inventory.entries.last?.mediaType == "image/png")
         #expect(throws: (any Error).self) {
             try GeneratedArchiveInventory.inspect(Data(bytes.dropLast()), kind: kind)
         }
     }
-}
-
-@Test func lineEndingVariantsPreserveUnicodeAndDoNotDoubleCRLF() {
-    let input = "Grüße 🦊\r\nsecond\rthird\n"
-    #expect(ExportTextOutput.encode(input, lineEndings: .lf) == Data("Grüße 🦊\nsecond\nthird\n".utf8))
-    #expect(ExportTextOutput.encode(input, lineEndings: .crlf) == Data("Grüße 🦊\r\nsecond\r\nthird\r\n".utf8))
-}
-
-@Test func latexWrapperRetainsTheBackendFragmentAndPaperChoice() {
-    let fragment = "\\section{Grüße}\nA \\textbf{strong} statement."
-    let a4 = ExportTextOutput.latexArticle(fragment)
-    #expect(a4.contains("\\documentclass[11pt,a4paper]{article}"))
-    #expect(a4.contains("\\begin{document}\n\n" + fragment + "\n\n\\end{document}"))
-    #expect(ExportTextOutput.latexArticle(fragment, letter: true).contains("letterpaper"))
 }
