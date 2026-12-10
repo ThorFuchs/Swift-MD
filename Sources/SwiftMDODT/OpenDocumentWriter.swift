@@ -1,343 +1,534 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SwiftGFM
+import SwiftMD
 
-/// Small export-only ODF 1.4 text profile; no import/editing API.
-public enum ODTError: LocalizedError, Equatable, Sendable {
-    case unsupported(String), invalidText, invalidStructure, invalidOptions
-    case invalidImage, imageBudget, missingImage(String), duplicateImage, unusedImage
-    public var errorDescription: String? {
-        switch self {
-        case .unsupported(let detail): "Unsupported OpenDocument content: " + detail
-        case .invalidText: "Text contains a forbidden XML 1.0 character."
-        case .invalidStructure: "Invalid or excessive OpenDocument structure."
-        case .invalidOptions: "Unsupported OpenDocument export settings."
-        case .invalidImage: "Invalid or unsupported PNG/JPEG capture."
-        case .imageBudget: "OpenDocument image budget exceeded."
-        case .missingImage(let destination): "No explicit raster capture supplied for: " + destination
-        case .duplicateImage: "Duplicate raster destination."
-        case .unusedImage: "A raster capture does not belong to the exported source."
-        }
-    }
+/// Why an OpenDocument Text file could not be written.
+public enum ODTError: Error, Sendable, Hashable {
+    /// The options are outside their documented ranges.
+    case invalidOptions
+    /// The document nests deeper than the writer supports.
+    case nestingTooDeep
+    /// The package would exceed its size limit.
+    case tooLarge
 }
 
-public struct ODTOptions: Sendable {
-    public var letter: Bool
+/// Page and type settings for an OpenDocument Text file.
+public struct ODTOptions: Sendable, Hashable {
+    /// The paper size.
+    public enum Paper: Sendable, Hashable {
+        /// ISO A4, 210 × 297 mm.
+        case a4
+        /// US Letter, 8.5 × 11 in.
+        case letter
+    }
+
+    /// The paper size.
+    public var paper: Paper
+    /// The body font size in points, 8–24.
     public var bodyFontSize: Int
+    /// Whether every heading starts a new page.
     public var headingPageBreak: Bool
 
-    public init(letter: Bool = false, bodyFontSize: Int = 11, headingPageBreak: Bool = false) {
-        self.letter = letter; self.bodyFontSize = bodyFontSize
+    /// Creates options.
+    public init(paper: Paper = .a4, bodyFontSize: Int = 11, headingPageBreak: Bool = false) {
+        self.paper = paper
+        self.bodyFontSize = bodyFontSize
         self.headingPageBreak = headingPageBreak
     }
 }
 
-enum ODTSpan: String, Sendable {
-    case bold = "Bold", italic = "Italic", strike = "Strike", code = "InlineCode"
-}
+/// Writes a ``SemanticDocument`` as an OpenDocument Text (ODF 1.4) package.
+///
+/// The output is deterministic. Headings carry bookmarks for internal links,
+/// footnotes are native ODF notes, alerts are titled paragraphs, and math,
+/// diagrams and images are embedded from an ``ArtifactStore`` as PNG, JPEG or
+/// sized SVG pictures. Missing artifacts and raw HTML fall back to text and
+/// are reported in ``WriterOutput/diagnostics``. Only `http`, `https`,
+/// `mailto` and in-document `#anchor` links are active.
+public struct ODTWriter: Sendable {
+    /// The settings used for every document.
+    public let options: ODTOptions
 
-indirect enum ODTInline: Sendable {
-    case text(String), span(ODTSpan, [ODTInline]), lineBreak
-    case image(destination: String, alt: String, title: String)
-}
-
-enum ODTAlignment: String, Sendable {
-    case left, center, right
-}
-
-enum ODTListMarker: Sendable {
-    case bullet, ordered(start: Int, parenthesis: Bool)
-}
-
-struct ODTListItem: Sendable {
-    let task: Bool?
-    let blocks: [ODTBlock]
-}
-
-struct ODTTableRow: Sendable {
-    let header: Bool
-    let cells: [[ODTInline]]
-}
-
-indirect enum ODTBlock: Sendable {
-    case paragraph([ODTInline])
-    case heading(Int, [ODTInline])
-    case quote([ODTBlock])
-    case code(String)
-    case list(ODTListMarker, [ODTListItem])
-    case table([ODTAlignment], [ODTTableRow])
-    case rule
-}
-
-/// The renderer accepts only typed content; all user strings are XML escaped.
-/// Styles, element names and archive entry paths are owned by the exporter.
-struct OpenDocumentWriter {
-    static let mime = "application/vnd.oasis.opendocument.text"
-    private static let header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-    private static let namespaces = """
-    xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
-    xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
-    xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
-    xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
-    xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
-    xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"
-    xmlns:dc="http://purl.org/dc/elements/1.1/"
-    xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
-    xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
-    xmlns:xlink="http://www.w3.org/1999/xlink"
-    office:version="1.4"
-    """
-    let options: ODTOptions
-    private var tables = 0
-    private var nodes = 0
-    private var captures: [Data: ODTRaster] = [:]
-    private var paths: [Data: String] = [:]
-    private var pictures: [(path: String, raster: ODTRaster)] = []
-    private var imageOccurrences = 0
-    private var maxImageWidth = 5.5
-
-    init(options: ODTOptions = .init(), captures: [ODTRaster] = []) throws {
+    /// Creates a writer.
+    public init(options: ODTOptions = ODTOptions()) {
         self.options = options
-        guard captures.count <= 128 else { throw ODTError.imageBudget }
-        var bytes = 0, pixels = 0
-        for capture in captures {
-            guard self.captures.updateValue(capture, forKey: Data(capture.destination.utf8)) == nil else {
-                throw ODTError.duplicateImage
-            }
-            bytes += capture.bytes.count
-            pixels += capture.pixelWidth * capture.pixelHeight
-            guard bytes <= 48 * 1024 * 1024, pixels <= 64_000_000 else { throw ODTError.imageBudget }
+    }
+
+    /// Writes a document.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - title: The document title stored in the package metadata.
+    ///   - artifacts: Rendered math and diagrams and loaded images.
+    /// - Returns: The `.odt` bytes and diagnostics.
+    /// - Throws: ``ODTError``, or `CancellationError` if the task is cancelled.
+    public func write(_ document: SemanticDocument, title: String, artifacts: ArtifactStore = .empty) throws
+        -> WriterOutput<Data>
+    {
+        guard (8...24).contains(options.bodyFontSize) else { throw ODTError.invalidOptions }
+        var renderer = ODTRenderer(document: document, artifacts: artifacts)
+        let body = try renderer.blocks(document.blocks, context: .body, depth: 0)
+        let content = ODF.header + "<office:document-content \(ODF.namespaces)>" + renderer.automaticStyles()
+            + "<office:body><office:text>" + (body.isEmpty ? "<text:p/>" : body)
+            + "</office:text></office:body></office:document-content>"
+        let meta = ODF.header + "<office:document-meta \(ODF.namespaces)><office:meta>"
+            + "<dc:title>\(renderer.escape(title))</dc:title><meta:generator>Swift-MD</meta:generator>"
+            + "</office:meta></office:document-meta>"
+        let pictures = renderer.pictures.map {
+            "<manifest:file-entry manifest:full-path=\"\($0.path)\" manifest:media-type=\"\($0.format.rawValue)\"/>"
+        }
+        let manifest = ODF.header
+            + "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.4\">"
+            + "<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.4\" manifest:media-type=\"\(ODF.mediaType)\"/>"
+            + "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>"
+            + "<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>"
+            + "<manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/>"
+            + pictures.joined() + "</manifest:manifest>"
+        let entries: [(name: String, data: Data)] =
+            [
+                ("mimetype", Data(ODF.mediaType.utf8)), ("content.xml", Data(content.utf8)),
+                ("styles.xml", Data(ODF.styles(options).utf8)), ("meta.xml", Data(meta.utf8)),
+                ("META-INF/manifest.xml", Data(manifest.utf8)),
+            ] + renderer.pictures.map { ($0.path, $0.data) }
+        let data: Data
+        do {
+            data = try StoredZIPArchive.encode(entries)
+        } catch StoredZIPArchive.Failure.tooLarge {
+            throw ODTError.tooLarge
+        }
+        return WriterOutput(value: data, diagnostics: document.diagnostics + renderer.diagnostics)
+    }
+}
+
+/// The paragraph style family a block is written in.
+private enum ParagraphContext {
+    case body, quote, alert
+
+    var style: String {
+        switch self {
+        case .body: "Body"
+        case .quote: "Quote"
+        case .alert: "Alert"
         }
     }
+}
 
-    mutating func render(title: String, blocks: [ODTBlock]) throws -> Data {
-        guard [10,11,12,14].contains(options.bodyFontSize) else { throw ODTError.invalidOptions }
-        tables = 0; nodes = 0; paths = [:]; pictures = []; imageOccurrences = 0; maxImageWidth = 5.5
-        let body = try renderBlocks(blocks, depth: 0, listDepth: 0, quoted: false)
-        guard paths.count == captures.count else { throw ODTError.unusedImage }
-        let content = Self.header + "<office:document-content \(Self.namespaces)><office:body><office:text>"
-            + (body.isEmpty ? "<text:p/>" : body) + "</office:text></office:body></office:document-content>"
-        let meta = try Self.header + "<office:document-meta \(Self.namespaces)><office:meta>"
-            + "<dc:title>\(Self.escape(title))</dc:title><meta:generator>SwiftMDODT</meta:generator>"
-            + "</office:meta></office:document-meta>"
-        let imageManifest = pictures.map {
-            "<manifest:file-entry manifest:full-path=\"\($0.path)\" manifest:media-type=\"\($0.raster.format.mime)\"/>"
-        }.joined()
-        let manifest = Self.header + """
-        <manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.4">
-        <manifest:file-entry manifest:full-path="/" manifest:version="1.4" manifest:media-type="\(Self.mime)"/>
-        <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
-        <manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>
-        <manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>
-        \(imageManifest)</manifest:manifest>
-        """
-        return try StoredZIP.encode([
-            ("mimetype", Data(Self.mime.utf8)), ("content.xml", Data(content.utf8)),
-            ("styles.xml", Data(styles().utf8)), ("meta.xml", Data(meta.utf8)),
-            ("META-INF/manifest.xml", Data(manifest.utf8))
-        ] + pictures.map { ($0.path, $0.raster.bytes) })
+/// The narrower text width of A4 and Letter with one-inch margins, in points.
+private let textWidth = 451.0
+
+private struct ODTRenderer {
+    let document: SemanticDocument
+    let artifacts: ArtifactStore
+    private(set) var diagnostics: [SemanticDiagnostic] = []
+    private(set) var pictures: [(path: String, format: Artifact.Format, data: Data)] = []
+    private var picturePaths: [Data: String] = [:]
+    private var frames = 0
+    private var tables = 0
+    private var writtenFootnotes: Set<Int> = []
+    private var usesInlineMath = false
+    /// The widest picture allowed where the content is written, in points.
+    private var maximumWidth = textWidth
+    /// The block being written, for diagnostics.
+    private var range: MarkdownByteRange?
+
+    init(document: SemanticDocument, artifacts: ArtifactStore) {
+        self.document = document
+        self.artifacts = artifacts
     }
 
-    private mutating func tick(_ depth: Int) throws {
-        nodes += 1
-        guard depth <= 32, nodes <= 50_000 else { throw ODTError.invalidStructure }
-        try Task.checkCancellation()
-    }
+    // MARK: Blocks
 
-    private mutating func renderBlocks(_ blocks: [ODTBlock], depth: Int, listDepth: Int,
-                                       quoted: Bool) throws -> String {
+    mutating func blocks(_ blocks: [SemanticBlock], context: ParagraphContext, depth: Int) throws -> String {
+        guard depth <= 64 else { throw ODTError.nestingTooDeep }
         var result = ""
         for block in blocks {
-            try tick(depth)
-            switch block {
-            case .paragraph(let children):
-                result += try paragraph(children, style: quoted ? "Quote" : "Body")
-            case .heading(let level, let children):
-                guard (1...6).contains(level) else { throw ODTError.invalidStructure }
-                result += try "<text:h text:style-name=\"Heading\(level)\" text:outline-level=\"\(level)\">"
-                    + renderInline(children, depth: 0) + "</text:h>"
+            try Task.checkCancellation()
+            if let blockRange = block.byteRange { range = blockRange }
+            switch block.content {
+            case .paragraph(let inlines):
+                result += try paragraph(inlines, style: context.style, depth: depth)
+            case .heading(let level, let anchor, let inlines):
+                result += "<text:h text:style-name=\"Heading\(level)\" text:outline-level=\"\(level)\">"
+                    + "<text:bookmark text:name=\"\(escape(anchor))\"/>"
+                    + (try self.inlines(inlines, depth: depth + 1)) + "</text:h>"
             case .quote(let children):
-                result += try renderBlocks(children, depth: depth + 1, listDepth: listDepth, quoted: true)
-            case .code(let code):
-                result += try paragraph([.text(code)], style: "Code")
+                result += try self.blocks(children, context: .quote, depth: depth + 1)
+            case .alert(let kind, let children):
+                result += "<text:p text:style-name=\"AlertTitle\">\(escape(kind.title))</text:p>"
+                result += try self.blocks(children, context: .alert, depth: depth + 1)
+            case .code(_, let literal):
+                result += "<text:p text:style-name=\"Code\">\(text(literal.droppingFinalLineEnding))</text:p>"
+            case .math(let tex):
+                result += figure(.math(tex: tex, display: true), fallback: tex, as: .mathAsSource, label: "math")
+            case .diagram(let language, let source):
+                result += figure(.diagram(language: language, source: source),
+                                 fallback: source.droppingFinalLineEnding, as: .diagramAsSource, label: language)
+            case .list(let marker, _, let items):
+                result += try list(marker, items, context: context, depth: depth)
+            case .table(let alignments, let rows):
+                result += try table(alignments, rows, depth: depth)
             case .rule:
                 result += "<text:p text:style-name=\"Rule\"/>"
-            case .list(let marker, let items):
-                guard listDepth < 10, !items.isEmpty else { throw ODTError.invalidStructure }
-                let name: String
-                let start: Int?
-                switch marker {
-                case .bullet: name = "Bullet"; start = nil
-                case .ordered(let number, let parenthesis):
-                    guard (0...999_999_999).contains(number) else { throw ODTError.invalidStructure }
-                    name = parenthesis ? "NumberParen" : "NumberDot"; start = number
-                }
-                result += "<text:list text:style-name=\"\(name)\">"
-                for (index, item) in items.enumerated() {
-                    let startAttr = index == 0 ? (start.map { " text:start-value=\"\($0)\"" } ?? "") : ""
-                    result += "<text:list-item\(startAttr)>"
-                    var content = item.blocks
-                    let prefix = item.task.map { [ODTInline.text($0 ? "☒ " : "☐ ")] } ?? []
-                    if case .paragraph(let first)? = content.first {
-                        content[0] = .paragraph(prefix + first)
-                    } else {
-                        content.insert(.paragraph(prefix), at: 0)
-                    }
-                    result += try renderBlocks(content, depth: depth + 1, listDepth: listDepth + 1, quoted: quoted)
-                    result += "</text:list-item>"
-                }
-                result += "</text:list>"
-            case .table(let columns, let rows):
-                guard !columns.isEmpty, columns.count <= 64, !rows.isEmpty, rows.count <= 2048,
-                      rows.allSatisfy({ $0.cells.count == columns.count }),
-                      !rows.dropFirst().contains(where: \.header) else { throw ODTError.invalidStructure }
-                tables += 1
-                result += "<table:table table:name=\"Table\(tables)\"><table:table-column table:number-columns-repeated=\"\(columns.count)\"/>"
-                for row in rows {
-                    if row.header { result += "<table:table-header-rows>" }
-                    result += "<table:table-row>"
-                    for (column, cell) in zip(columns, row.cells) {
-                        let name = (row.header ? "Header" : "Cell") + column.rawValue.capitalized
-                        let oldWidth = maxImageWidth
-                        maxImageWidth = min(oldWidth, 5.5 / Double(columns.count) * 0.9)
-                        defer { maxImageWidth = oldWidth }
-                        result += try "<table:table-cell table:style-name=\"GridCell\" office:value-type=\"string\">"
-                            + paragraph(cell, style: name) + "</table:table-cell>"
-                    }
-                    result += "</table:table-row>"
-                    if row.header { result += "</table:table-header-rows>" }
-                }
-                result += "</table:table>"
+            case .html(let literal):
+                report(.htmlAsText, "Raw HTML is written as text.")
+                result += "<text:p text:style-name=\"Code\">\(text(literal.droppingFinalLineEnding))</text:p>"
             }
-            guard result.utf8.count <= 32 * 1024 * 1024 else { throw StoredZIP.Failure.tooLarge }
         }
         return result
     }
 
-    private mutating func paragraph(_ children: [ODTInline], style: String) throws -> String {
-        try "<text:p text:style-name=\"\(style)\">" + renderInline(children, depth: 0) + "</text:p>"
+    private mutating func paragraph(_ inlines: [SemanticInline], style: String, depth: Int) throws -> String {
+        "<text:p text:style-name=\"\(style)\">" + (try self.inlines(inlines, depth: depth + 1)) + "</text:p>"
     }
 
-    private mutating func renderInline(_ children: [ODTInline], depth: Int) throws -> String {
+    /// A display formula or diagram: a centered picture, or its source as code.
+    private mutating func figure(_ request: ArtifactRequest, fallback: String,
+                                 as kind: SemanticDiagnostic.Fallback, label: String) -> String {
+        if let frame = picture(request, description: label, inline: false) {
+            return "<text:p text:style-name=\"Figure\">\(frame)</text:p>"
+        }
+        report(kind, "No rendered \(label) was supplied; its source is written as code.")
+        return "<text:p text:style-name=\"Code\">\(text(fallback))</text:p>"
+    }
+
+    private mutating func list(_ marker: SemanticListMarker, _ items: [SemanticListItem],
+                               context: ParagraphContext, depth: Int) throws -> String {
+        let name: String
+        var start = ""
+        switch marker {
+        case .bullet:
+            name = "Bullet"
+        case .ordered(let number, let delimiter):
+            name = delimiter == .parenthesis ? "NumberParen" : "NumberDot"
+            start = " text:start-value=\"\(number)\""
+        }
+        var result = "<text:list text:style-name=\"\(name)\">"
+        for (index, item) in items.enumerated() {
+            result += "<text:list-item\(index == 0 ? start : "")>"
+            var blocks = item.blocks
+            if let task = item.task {
+                let box = SemanticInline.text(task ? "☒ " : "☐ ")
+                if case .paragraph(let first)? = blocks.first?.content {
+                    blocks[0] = SemanticBlock(.paragraph([box] + first), byteRange: blocks[0].byteRange)
+                } else {
+                    blocks.insert(SemanticBlock(.paragraph([box])), at: 0)
+                }
+            }
+            let body = try self.blocks(blocks, context: context, depth: depth + 1)
+            result += body.isEmpty ? "<text:p text:style-name=\"\(context.style)\"/>" : body
+            result += "</text:list-item>"
+        }
+        return result + "</text:list>"
+    }
+
+    private mutating func table(_ alignments: [MarkdownTableAlignment], _ rows: [SemanticTableRow], depth: Int)
+        throws -> String
+    {
+        tables += 1
+        let columns = max(1, alignments.count)
+        var result = "<table:table table:name=\"Table\(tables)\" table:style-name=\"Table\">"
+            + "<table:table-column table:number-columns-repeated=\"\(columns)\"/>"
+        let width = maximumWidth
+        maximumWidth = width / Double(columns) * 0.9
+        defer { maximumWidth = width }
+        for row in rows {
+            if row.isHeader { result += "<table:table-header-rows>" }
+            result += "<table:table-row>"
+            for column in 0..<columns {
+                let alignment = column < alignments.count ? alignments[column] : .none
+                let suffix: String
+                switch alignment {
+                case .center: suffix = "Center"
+                case .right: suffix = "Right"
+                default: suffix = "Left"
+                }
+                let cell = column < row.cells.count ? row.cells[column] : []
+                result += "<table:table-cell table:style-name=\"GridCell\" office:value-type=\"string\">"
+                    + (try paragraph(cell, style: (row.isHeader ? "Header" : "Cell") + suffix, depth: depth))
+                    + "</table:table-cell>"
+            }
+            result += "</table:table-row>"
+            if row.isHeader { result += "</table:table-header-rows>" }
+        }
+        return result + "</table:table>"
+    }
+
+    // MARK: Inlines
+
+    private mutating func inlines(_ inlines: [SemanticInline], depth: Int) throws -> String {
+        guard depth <= 64 else { throw ODTError.nestingTooDeep }
         var result = ""
-        for child in children {
-            try tick(depth)
-            switch child {
-            case .text(let value): result += try Self.text(value)
-            case .span(let style, let nested):
-                result += try "<text:span text:style-name=\"\(style.rawValue)\">"
-                    + renderInline(nested, depth: depth + 1) + "</text:span>"
-            case .lineBreak: result += "<text:line-break/>"
-            case .image(let destination, let alt, let title):
-                result += try image(destination: destination, alt: alt, title: title)
+        for inline in inlines {
+            switch inline {
+            case .text(let value):
+                result += text(value)
+            case .code(let value):
+                result += span("InlineCode", text(value))
+            case .emphasis(let children):
+                result += span("Italic", try self.inlines(children, depth: depth + 1))
+            case .strong(let children):
+                result += span("Bold", try self.inlines(children, depth: depth + 1))
+            case .strikethrough(let children):
+                result += span("Strike", try self.inlines(children, depth: depth + 1))
+            case .link(let destination, let title, let children):
+                let label = try self.inlines(children, depth: depth + 1)
+                if destination.isActiveLink {
+                    let titleAttribute = title.isEmpty ? "" : " office:title=\"\(escape(title))\""
+                    result += "<text:a xlink:type=\"simple\" xlink:href=\"\(escape(destination))\"\(titleAttribute)>"
+                        + label + "</text:a>"
+                } else {
+                    report(.linkAsText, "A link to \(destination) is written as text.")
+                    result += label + text(" (\(destination))")
+                }
+            case .image(let destination, let title, let alt):
+                if let frame = picture(.image(destination: destination), description: alt, title: title, inline: true) {
+                    result += frame
+                } else {
+                    report(.imageAsText, "No image was supplied for \(destination); its description is written.")
+                    result += span("Italic", text("[\(alt.isEmpty ? destination : alt)]"))
+                }
+            case .math(let tex):
+                if let frame = picture(.math(tex: tex, display: false), description: tex, inline: true) {
+                    result += frame
+                } else {
+                    report(.mathAsSource, "No rendered formula was supplied; its TeX is written.")
+                    result += span("InlineCode", text("$\(tex)$"))
+                }
+            case .footnoteReference(let number):
+                result += try footnote(number, depth: depth)
+            case .softBreak:
+                result += " "
+            case .lineBreak:
+                result += "<text:line-break/>"
+            case .html(let literal):
+                report(.htmlAsText, "Raw HTML is written as text.")
+                result += span("InlineCode", text(literal))
             }
         }
         return result
     }
 
-    private mutating func image(destination: String, alt: String, title: String) throws -> String {
-        let key = Data(destination.utf8)
-        guard let raster = captures[key] else { throw ODTError.missingImage(destination) }
-        imageOccurrences += 1
-        guard imageOccurrences <= 4096 else { throw ODTError.imageBudget }
+    /// A native note at its first reference; later references cite it.
+    private mutating func footnote(_ number: Int, depth: Int) throws -> String {
+        guard writtenFootnotes.insert(number).inserted else {
+            return "<text:note-ref text:note-class=\"footnote\" text:reference-format=\"text\" "
+                + "text:ref-name=\"ftn\(number)\">\(number)</text:note-ref>"
+        }
+        let blocks = document.footnotes.first { $0.number == number }?.blocks ?? []
+        let width = maximumWidth
+        maximumWidth = textWidth
+        defer { maximumWidth = width }
+        let body = try self.blocks(blocks, context: .body, depth: depth + 1)
+        return "<text:note text:id=\"ftn\(number)\" text:note-class=\"footnote\">"
+            + "<text:note-citation>\(number)</text:note-citation><text:note-body>"
+            + (body.isEmpty ? "<text:p text:style-name=\"Footnote\"/>" : body) + "</text:note-body></text:note>"
+    }
+
+    // MARK: Pictures
+
+    /// A frame for an artifact, or nil if none in a format ODF can embed was supplied.
+    private mutating func picture(_ request: ArtifactRequest, description: String, title: String = "",
+                                  inline: Bool) -> String? {
+        guard let artifact = artifacts.artifact(for: request, in: [.png, .jpeg, .svg]) else { return nil }
+        var size = artifact.size
+        if size == nil, let pixels = RasterDimensions(artifact.data, format: artifact.format) {
+            // 96 pixels per inch, as browsers and office suites assume without metadata.
+            size = ArtifactSize(width: Double(pixels.width) * 0.75, height: Double(pixels.height) * 0.75)
+        }
+        guard let size, size.width > 0, size.height > 0 else { return nil }
         let path: String
-        if let existing = paths[key] {
+        if let existing = picturePaths[artifact.data] {
             path = existing
         } else {
-            path = "Pictures/" + String(format: "image-%04d", pictures.count + 1) + "." + raster.format.fileExtension
-            paths[key] = path
-            pictures.append((path, raster))
+            path = "Pictures/image-" + String(format: "%04d", pictures.count + 1) + "." + artifact.format.fileExtension
+            picturePaths[artifact.data] = path
+            pictures.append((path, artifact.format, artifact.data))
         }
-        // Use stored pixel geometry, not arbitrary metadata DPI. Limit page
-        // footprint without upscaling; embedded bytes remain exactly intact.
-        let width = Double(raster.pixelWidth) / 96
-        let height = Double(raster.pixelHeight) / 96
-        let scale = min(1, maxImageWidth / width, 5 / height)
-        func inches(_ value: Double) -> String {
-            String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), max(0.001, value * scale)) + "in"
+        let scale = min(1, maximumWidth / size.width)
+        let width = size.width * scale
+        let height = size.height * scale
+        frames += 1
+        var style = "Picture"
+        var offset = ""
+        if inline, let baseline = artifact.baseline {
+            // Raise the frame so its baseline sits on the text baseline.
+            style = "InlineMath"
+            usesInlineMath = true
+            offset = " svg:y=\"-\(points(height - baseline * scale))\""
         }
-        let label = try Self.escape(title)
-        let description = try Self.escape(alt)
-        return """
-        <draw:frame draw:name="Image\(imageOccurrences)" text:anchor-type="as-char" svg:width="\(inches(width))" svg:height="\(inches(height))"><draw:image xlink:href="\(path)" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad" draw:mime-type="\(raster.format.mime)"/><svg:title>\(label)</svg:title><svg:desc>\(description)</svg:desc></draw:frame>
-        """
+        let titleElement = title.isEmpty ? "" : "<svg:title>\(escape(title))</svg:title>"
+        return "<draw:frame draw:style-name=\"\(style)\" draw:name=\"Picture\(frames)\" text:anchor-type=\"as-char\""
+            + " svg:width=\"\(points(width))\" svg:height=\"\(points(height))\"\(offset) draw:z-index=\"0\">"
+            + "<draw:image xlink:href=\"\(path)\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\""
+            + " draw:mime-type=\"\(artifact.format.rawValue)\"/>"
+            + titleElement + "<svg:desc>\(escape(description))</svg:desc></draw:frame>"
     }
 
-    static func escape(_ value: String) throws -> String {
-        guard value.unicodeScalars.allSatisfy({
-            let n = $0.value
-            return n == 9 || n == 10 || n == 13 || (0x20...0xd7ff).contains(n)
-                || (0xe000...0xfffd).contains(n) || (0x10000...0x10ffff).contains(n)
-        }) else { throw ODTError.invalidText }
-        return value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    func automaticStyles() -> String {
+        var result = "<office:automatic-styles>"
+            + "<style:style style:name=\"Picture\" style:family=\"graphic\"><style:graphic-properties"
+            + " style:vertical-pos=\"middle\" style:vertical-rel=\"text\" fo:border=\"none\"/></style:style>"
+        if usesInlineMath {
+            result += "<style:style style:name=\"InlineMath\" style:family=\"graphic\"><style:graphic-properties"
+                + " style:vertical-pos=\"from-top\" style:vertical-rel=\"baseline\" fo:border=\"none\"/></style:style>"
+        }
+        return result + "</office:automatic-styles>"
     }
 
-    /// ODF explicit whitespace elements prevent a reader from collapsing
-    /// significant spaces, tabs and newlines in code and inline text.
-    private static func text(_ value: String) throws -> String {
-        var result = "", chunk = "", spaces = 0
-        func flushText() throws { if !chunk.isEmpty { result += try escape(chunk); chunk = "" } }
-        func flushSpaces() {
-            if spaces > 0 { result += "<text:s text:c=\"\(spaces)\"/>"; spaces = 0 }
-        }
-        for character in value {
-            if character == " " {
-                try flushText(); spaces += 1
-            } else {
-                flushSpaces()
-                switch character {
-                case "\t": try flushText(); result += "<text:tab/>"
-                case "\n", "\r", "\r\n": try flushText(); result += "<text:line-break/>"
-                default: chunk.append(character)
-                }
+    // MARK: Text
+
+    private func span(_ style: String, _ content: String) -> String {
+        "<text:span text:style-name=\"\(style)\">\(content)</text:span>"
+    }
+
+    /// Escaped text with ODF whitespace elements, so readers keep spaces, tabs and breaks.
+    private mutating func text(_ value: String) -> String {
+        let clean = sanitized(value)
+        var result = ""
+        var chunk = ""
+        var spaces = 0
+        func flush() {
+            if !chunk.isEmpty {
+                result += XMLText.escape(chunk)
+                chunk = ""
+            }
+            if spaces > 0 {
+                // A single space between words stays plain text.
+                result += spaces == 1 ? " " : "<text:s text:c=\"\(spaces)\"/>"
+                spaces = 0
             }
         }
-        flushSpaces(); try flushText()
+        for character in clean {
+            switch character {
+            case " ":
+                if !chunk.isEmpty {
+                    result += XMLText.escape(chunk)
+                    chunk = ""
+                }
+                spaces += 1
+            case "\t":
+                flush()
+                result += "<text:tab/>"
+            case "\n", "\r", "\r\n":
+                flush()
+                result += "<text:line-break/>"
+            default:
+                if spaces > 0 { flush() }
+                chunk.append(character)
+            }
+        }
+        flush()
         return result
     }
 
-    private func styles() -> String {
-        let size = options.bodyFontSize
-        var xml = Self.header + "<office:document-styles \(Self.namespaces)><office:styles>"
-        xml += """
-        <style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/><style:text-properties fo:font-family="Liberation Serif" fo:font-size="\(size)pt"/></style:default-style>
-        <style:style style:name="Body" style:family="paragraph"/>
-        <style:style style:name="Quote" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:margin-left="0.3in"/><style:text-properties fo:font-style="italic"/></style:style>
-        <style:style style:name="Code" style:family="paragraph" style:parent-style-name="Body"><style:text-properties fo:font-family="Liberation Mono" fo:font-size="\(size)pt"/></style:style>
-        <style:style style:name="Rule" style:family="paragraph"><style:paragraph-properties fo:border-bottom="0.5pt solid #888888" fo:padding-bottom="0.08in"/></style:style>
-        <style:style style:name="Bold" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
-        <style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>
-        <style:style style:name="Strike" style:family="text"><style:text-properties style:text-line-through-style="solid"/></style:style>
-        <style:style style:name="InlineCode" style:family="text"><style:text-properties fo:font-family="Liberation Mono"/></style:style>
-        <style:style style:name="GridCell" style:family="table-cell"><style:table-cell-properties fo:padding="0.07in" fo:border="0.5pt solid #aaaaaa"/></style:style>
+    mutating func escape(_ value: String) -> String {
+        XMLText.escape(sanitized(value))
+    }
+
+    private mutating func sanitized(_ value: String) -> String {
+        let (clean, replaced) = XMLText.sanitize(value)
+        if replaced {
+            diagnostics.append(SemanticDiagnostic(code: .invalidCharacter,
+                message: "A character XML cannot contain was replaced.", byteRange: range))
+        }
+        return clean
+    }
+
+    private mutating func report(_ fallback: SemanticDiagnostic.Fallback, _ message: String) {
+        diagnostics.append(.fallback(fallback, message, byteRange: range))
+    }
+
+    private func points(_ value: Double) -> String {
+        String(format: "%.2fpt", locale: Locale(identifier: "en_US_POSIX"), value)
+    }
+}
+
+private enum ODF {
+    static let mediaType = "application/vnd.oasis.opendocument.text"
+    static let header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+    static let namespaces = """
+        xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" \
+        xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" \
+        xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" \
+        xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" \
+        xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" \
+        xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" \
+        xmlns:dc="http://purl.org/dc/elements/1.1/" \
+        xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" \
+        xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" \
+        xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.4"
         """
+
+    static func styles(_ options: ODTOptions) -> String {
+        let size = options.bodyFontSize
+        var xml = header + "<office:document-styles \(namespaces)><office:styles>"
+        xml += """
+            <style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/>\
+            <style:text-properties fo:font-family="Liberation Serif" fo:font-size="\(size)pt"/></style:default-style>\
+            <style:style style:name="Body" style:family="paragraph"/>\
+            <style:style style:name="Quote" style:family="paragraph" style:parent-style-name="Body">\
+            <style:paragraph-properties fo:margin-left="0.3in"/><style:text-properties fo:font-style="italic"/></style:style>\
+            <style:style style:name="Alert" style:family="paragraph" style:parent-style-name="Body">\
+            <style:paragraph-properties fo:margin-left="0.3in" fo:border-left="2pt solid #4078c0" fo:padding-left="0.1in"/></style:style>\
+            <style:style style:name="AlertTitle" style:family="paragraph" style:parent-style-name="Alert">\
+            <style:paragraph-properties fo:keep-with-next="always"/><style:text-properties fo:font-weight="bold"/></style:style>\
+            <style:style style:name="Code" style:family="paragraph" style:parent-style-name="Body">\
+            <style:text-properties fo:font-family="Liberation Mono" fo:font-size="\(max(6, size - 1))pt"/></style:style>\
+            <style:style style:name="Figure" style:family="paragraph" style:parent-style-name="Body">\
+            <style:paragraph-properties fo:text-align="center"/></style:style>\
+            <style:style style:name="Footnote" style:family="paragraph" style:parent-style-name="Body">\
+            <style:text-properties fo:font-size="\(max(6, size - 2))pt"/></style:style>\
+            <style:style style:name="Rule" style:family="paragraph"><style:paragraph-properties \
+            fo:border-bottom="0.5pt solid #888888" fo:padding-bottom="0.08in"/></style:style>\
+            <style:style style:name="Bold" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>\
+            <style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>\
+            <style:style style:name="Strike" style:family="text"><style:text-properties \
+            style:text-line-through-style="solid"/></style:style>\
+            <style:style style:name="InlineCode" style:family="text"><style:text-properties \
+            fo:font-family="Liberation Mono"/></style:style>\
+            <style:style style:name="Table" style:family="table"><style:table-properties table:align="margins"/></style:style>\
+            <style:style style:name="GridCell" style:family="table-cell"><style:table-cell-properties \
+            fo:padding="0.07in" fo:border="0.5pt solid #aaaaaa"/></style:style>
+            """
         for level in 1...6 {
-            let pointSize = [20,17,15,13,12,11][level - 1] + size - 11
+            let pointSize = [20, 17, 15, 13, 12, 11][level - 1] + size - 11
             let pageBreak = options.headingPageBreak ? " fo:break-before=\"page\"" : ""
-            xml += "<style:style style:name=\"Heading\(level)\" style:family=\"paragraph\" style:parent-style-name=\"Body\" style:default-outline-level=\"\(level)\"><style:paragraph-properties fo:keep-with-next=\"always\" fo:margin-top=\"0.16in\"\(pageBreak)/><style:text-properties fo:font-weight=\"bold\" fo:font-size=\"\(pointSize)pt\"/></style:style>"
+            xml += "<style:style style:name=\"Heading\(level)\" style:family=\"paragraph\" style:parent-style-name=\"Body\""
+                + " style:default-outline-level=\"\(level)\"><style:paragraph-properties fo:keep-with-next=\"always\""
+                + " fo:margin-top=\"0.16in\"\(pageBreak)/><style:text-properties fo:font-weight=\"bold\""
+                + " fo:font-size=\"\(pointSize)pt\"/></style:style>"
         }
         for alignment in ["left", "center", "right"] {
             for header in [false, true] {
                 let name = (header ? "Header" : "Cell") + alignment.capitalized
-                xml += "<style:style style:name=\"\(name)\" style:family=\"paragraph\" style:parent-style-name=\"Body\"><style:paragraph-properties fo:text-align=\"\(alignment)\"/>"
-                if header { xml += "<style:text-properties fo:font-weight=\"bold\"/>" }
-                xml += "</style:style>"
+                xml += "<style:style style:name=\"\(name)\" style:family=\"paragraph\" style:parent-style-name=\"Body\">"
+                    + "<style:paragraph-properties fo:text-align=\"\(alignment == "left" ? "start" : alignment == "right" ? "end" : "center")\"/>"
+                    + (header ? "<style:text-properties fo:font-weight=\"bold\"/>" : "") + "</style:style>"
             }
         }
         for name in ["Bullet", "NumberDot", "NumberParen"] {
             xml += "<text:list-style style:name=\"\(name)\">"
             for level in 1...10 {
                 let element = name == "Bullet" ? "bullet" : "number"
-                let marker = name == "Bullet" ? "text:bullet-char=\"•\"" :
-                    "style:num-format=\"1\" style:num-suffix=\"\(name == "NumberParen" ? ")" : ".")\""
-                xml += "<text:list-level-style-\(element) text:level=\"\(level)\" \(marker)><style:list-level-properties text:space-before=\"\(Double(level) * 0.25)in\" text:min-label-width=\"0.2in\"/></text:list-level-style-\(element)>"
+                let marker =
+                    name == "Bullet"
+                    ? "text:bullet-char=\"•\""
+                    : "style:num-format=\"1\" style:num-suffix=\"\(name == "NumberParen" ? ")" : ".")\""
+                xml += "<text:list-level-style-\(element) text:level=\"\(level)\" \(marker)><style:list-level-properties"
+                    + " text:space-before=\"\(Double(level) * 0.25)in\" text:min-label-width=\"0.2in\"/>"
+                    + "</text:list-level-style-\(element)>"
             }
             xml += "</text:list-style>"
         }
-        let width = options.letter ? "8.5in" : "21cm"
-        let height = options.letter ? "11in" : "29.7cm"
-        return xml + """
-        </office:styles><office:automatic-styles><style:page-layout style:name="PageLayout"><style:page-layout-properties fo:page-width="\(width)" fo:page-height="\(height)" style:print-orientation="portrait" fo:margin="1in"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="PageLayout"/></office:master-styles></office:document-styles>
-        """
+        xml += "<text:notes-configuration text:note-class=\"footnote\" style:num-format=\"1\" text:start-value=\"0\""
+            + " text:footnotes-position=\"page\" text:start-numbering-at=\"document\" text:default-style-name=\"Footnote\"/>"
+        let width = options.paper == .letter ? "8.5in" : "21cm"
+        let height = options.paper == .letter ? "11in" : "29.7cm"
+        return xml + "</office:styles><office:automatic-styles><style:page-layout style:name=\"PageLayout\">"
+            + "<style:page-layout-properties fo:page-width=\"\(width)\" fo:page-height=\"\(height)\""
+            + " style:print-orientation=\"portrait\" fo:margin=\"1in\"/></style:page-layout></office:automatic-styles>"
+            + "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"PageLayout\"/>"
+            + "</office:master-styles></office:document-styles>"
     }
 }

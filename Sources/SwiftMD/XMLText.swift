@@ -12,6 +12,16 @@ package enum XMLText {
         }
     }
 
+    /// Replaces characters XML cannot carry with U+FFFD and reports whether any were replaced.
+    package static func sanitize(_ value: String) -> (text: String, replaced: Bool) {
+        guard !isValid(value) else { return (value, false) }
+        var scalars = String.UnicodeScalarView()
+        for scalar in value.unicodeScalars {
+            scalars.append(isValid(String(scalar)) ? scalar : "\u{FFFD}")
+        }
+        return (String(scalars), true)
+    }
+
     /// Escapes `&`, `<`, `>`, `"` and `'` for element content and attribute values.
     package static func escape(_ value: String) -> String {
         var result = ""

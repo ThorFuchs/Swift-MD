@@ -17,6 +17,8 @@ public struct SemanticDiagnostic: Sendable, Hashable {
         public static let displayMathStopped = Self(rawValue: "display-math-stopped")
         /// The source contains a NUL byte; it was replaced with U+FFFD.
         public static let nulInSource = Self(rawValue: "nul-in-source")
+        /// A character XML cannot carry was replaced with U+FFFD.
+        public static let invalidCharacter = Self(rawValue: "invalid-character")
         /// Content was written in a simpler form; see ``SemanticDiagnostic/Fallback``.
         public static let fallback = Self(rawValue: "fallback")
     }

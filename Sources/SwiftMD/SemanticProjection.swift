@@ -116,7 +116,7 @@ private struct Projector {
         let content: SemanticBlockContent
         switch node.semanticKind {
         case .displayMath(let formula):
-            content = .math(tex: withoutFinalLineEnding(formula.literal))
+            content = .math(tex: formula.literal.droppingFinalLineEnding)
         case .inlineMath:
             throw SemanticProjectionError.unsupportedNode("inline math at block level")
         case .markdown(let kind):
@@ -136,7 +136,7 @@ private struct Projector {
                 let language = info.split(whereSeparator: \.isWhitespace).first.map(String.init)
                 let key = language?.lowercased() ?? ""
                 if options.mathLanguages.contains(key) {
-                    content = .math(tex: withoutFinalLineEnding(literal))
+                    content = .math(tex: literal.droppingFinalLineEnding)
                 } else if options.diagramLanguages.contains(key) {
                     content = .diagram(language: key, source: literal)
                 } else {
@@ -244,13 +244,6 @@ private struct Projector {
         }
         return result
     }
-}
-
-/// TeX without the line ending that closes a multi-line block's last line.
-private func withoutFinalLineEnding(_ text: String) -> String {
-    // "\r\n" is a single Character.
-    guard let last = text.last, last == "\n" || last == "\r\n" || last == "\r" else { return text }
-    return String(text.dropLast())
 }
 
 /// GitHub-style heading anchors: lowercase, punctuation removed, spaces as
