@@ -7,6 +7,7 @@ let package = Package(
     platforms: [.macOS(.v14), .iOS(.v17), .visionOS(.v1)],
     products: [
         .library(name: "SwiftMD", targets: ["SwiftMD"]),
+        .library(name: "SwiftMDHTML", targets: ["SwiftMDHTML"]),
         .library(name: "SwiftMDTypst", targets: ["SwiftMDTypst"]),
         .library(name: "SwiftMDEPUB", targets: ["SwiftMDEPUB"]),
         .library(name: "SwiftMDODT", targets: ["SwiftMDODT"]),
@@ -19,6 +20,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "SwiftMD", dependencies: [.product(name: "SwiftGFM", package: "Swift-GFM")]),
+        .target(name: "SwiftMDHTML", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDTypst", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
         .target(name: "SwiftMDEPUB", dependencies: [
             .product(name: "SwiftGFM", package: "Swift-GFM"),
@@ -29,6 +31,7 @@ let package = Package(
         .target(name: "SwiftMDExport"),
         .target(name: "SwiftMDTestSupport", dependencies: ["SwiftMD"], path: "Tests/SwiftMDTestSupport"),
         .testTarget(name: "SwiftMDTests", dependencies: ["SwiftMD", .product(name: "SwiftGFM", package: "Swift-GFM")]),
+        .testTarget(name: "SwiftMDHTMLTests", dependencies: ["SwiftMDHTML", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDTypstTests", dependencies: ["SwiftMDTypst", "SwiftMD", "SwiftMDTestSupport"]),
         .testTarget(name: "SwiftMDEPUBTests", dependencies: ["SwiftMDEPUB"], resources: [.copy("Fixtures")]),
         .testTarget(name: "SwiftMDODTTests", dependencies: ["SwiftMDODT", "SwiftMD", "SwiftMDTestSupport"]),
