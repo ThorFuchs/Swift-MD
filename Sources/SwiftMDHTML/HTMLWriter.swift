@@ -161,6 +161,7 @@ private struct HTMLRenderer {
                 let content = try self.inlines(inlines, depth: depth + 1)
                 parts.append(tight ? content : "<p>\(content)</p>")
             case .heading(let level, let anchor, let inlines):
+                let level = level.clampedHeadingLevel
                 let id = anchor.isEmpty ? "" : " id=\"\(escape(anchor))\""
                 parts.append("<h\(level)\(id)>\(try self.inlines(inlines, depth: depth + 1))</h\(level)>")
             case .quote(let children):
@@ -299,16 +300,11 @@ private struct HTMLRenderer {
             case .link(let destination, let title, let children):
                 let label = try self.inlines(children, depth: depth + 1)
                 let titleAttribute = title.isEmpty ? "" : " title=\"\(escape(title))\""
-                if destination.hasPrefix("#") {
-                    let anchor = String(destination.dropFirst())
-                    if let target = [anchor, anchor.removingPercentEncoding].compactMap({ $0 })
-                        .first(where: anchors.contains)
-                    {
-                        result += "<a href=\"#\(escape(target))\"\(titleAttribute)>\(label)</a>"
-                        continue
-                    }
-                } else if destination.isActiveLink {
-                    result += "<a href=\"\(escape(destination))\"\(titleAttribute)>\(label)</a>"
+                if let target = destination.anchorCandidates.first(where: anchors.contains) {
+                    result += "<a href=\"\(escape(String.fragmentLink(target)))\"\(titleAttribute)>\(label)</a>"
+                    continue
+                } else if let url = destination.externalLink {
+                    result += "<a href=\"\(escape(url))\"\(titleAttribute)>\(label)</a>"
                     continue
                 }
                 report(.linkAsText, "A link to \(destination) is written as text.")
@@ -348,8 +344,13 @@ private struct HTMLRenderer {
 
     /// The footnotes, each with links back to its references.
     mutating func footnoteSection() throws -> String {
-        let referenced = document.footnotes.filter { referenceCounts[$0.number] != nil }
+        // Footnotes may reference other footnotes, so render every body before counting backlinks.
+        let referenced = document.referencedFootnotes.compactMap(document.footnote)
         guard !referenced.isEmpty else { return "" }
+        var contents: [Int: String] = [:]
+        for footnote in referenced {
+            contents[footnote.number] = try blocks(footnote.blocks, depth: 1, tight: false)
+        }
         var result = "<section class=\"footnotes\">\n<ol>"
         for footnote in referenced {
             let count = referenceCounts[footnote.number] ?? 1
@@ -357,13 +358,13 @@ private struct HTMLRenderer {
                 let id = index == 1 ? "fnref:\(footnote.number)" : "fnref:\(footnote.number):\(index)"
                 return "<a href=\"#\(id)\" class=\"footnote-backref\">↩\(index == 1 ? "" : "<sup>\(index)</sup>")</a>"
             }.joined(separator: " ")
-            var content = try blocks(footnote.blocks, depth: 1, tight: false)
+            var content = contents[footnote.number] ?? ""
             if content.hasSuffix("</p>") {
                 content = content.dropLast(4) + " " + backlinks + "</p>"
             } else {
                 content += "\n<p>\(backlinks)</p>"
             }
-            result += "\n<li id=\"fn:\(footnote.number)\">\n\(content)\n</li>"
+            result += "\n<li id=\"fn:\(footnote.number)\" value=\"\(footnote.number)\">\n\(content)\n</li>"
         }
         return result + "\n</ol>\n</section>"
     }

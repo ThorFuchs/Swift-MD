@@ -129,6 +129,13 @@ private struct ODTRenderer {
     private var frames = 0
     private var tables = 0
     private var writtenFootnotes: Set<Int> = []
+    /// Footnotes written as notes of their own, rather than inside another.
+    private var nativeFootnotes: Set<Int> = []
+    private var insideNote = false
+    /// Heading anchors, which are bookmarks.
+    private let anchors: Set<String>
+    /// Inside a list item, where ODF allows no table.
+    private var listDepth = 0
     private var usesInlineMath = false
     /// The widest picture allowed where the content is written, in points.
     private var maximumWidth = textWidth
@@ -138,6 +145,7 @@ private struct ODTRenderer {
     init(document: SemanticDocument, artifacts: ArtifactStore) {
         self.document = document
         self.artifacts = artifacts
+        anchors = Set(document.headings.map(\.anchor).filter { !$0.isEmpty })
     }
 
     // MARK: Blocks
@@ -152,9 +160,10 @@ private struct ODTRenderer {
             case .paragraph(let inlines):
                 result += try paragraph(inlines, style: context.style, depth: depth)
             case .heading(let level, let anchor, let inlines):
+                let level = level.clampedHeadingLevel
                 result +=
                     "<text:h text:style-name=\"Heading\(level)\" text:outline-level=\"\(level)\">"
-                    + "<text:bookmark text:name=\"\(escape(anchor))\"/>"
+                    + (anchor.isEmpty ? "" : "<text:bookmark text:name=\"\(escape(anchor))\"/>")
                     + (try self.inlines(inlines, depth: depth + 1)) + "</text:h>"
             case .quote(let children):
                 result += try self.blocks(children, context: .quote, depth: depth + 1)
@@ -172,7 +181,10 @@ private struct ODTRenderer {
             case .list(let marker, _, let items):
                 result += try list(marker, items, context: context, depth: depth)
             case .table(let alignments, let rows):
-                result += try table(alignments, rows, depth: depth)
+                let table = try self.table(alignments, rows, depth: depth)
+                // A list item cannot hold a table: each enclosing list ends before it, as
+                // LibreOffice does, so it is marked for them. XML text never holds U+0001 or U+0002.
+                result += listDepth > 0 ? "\u{1}" + table + "\u{2}" : table
             case .rule:
                 result += "<text:p text:style-name=\"Rule\"/>"
             case .html(let literal):
@@ -210,9 +222,12 @@ private struct ODTRenderer {
             name = "Bullet"
         case .ordered(let number, let delimiter):
             name = delimiter == .parenthesis ? "NumberParen" : "NumberDot"
-            start = " text:start-value=\"\(number)\""
+            // ODF numbers lists from 1; office suites show at most five digits.
+            start = " text:start-value=\"\(min(max(number, 1), 99_999))\""
         }
-        var result = "<text:list text:style-name=\"\(name)\">"
+        let opening = "<text:list text:style-name=\"\(name)\">"
+        let continuation = "<text:list text:style-name=\"\(name)\" text:continue-numbering=\"true\">"
+        var result = opening
         for (index, item) in items.enumerated() {
             result += "<text:list-item\(index == 0 ? start : "")>"
             var blocks = item.blocks
@@ -224,11 +239,36 @@ private struct ODTRenderer {
                     blocks.insert(SemanticBlock(.paragraph([box])), at: 0)
                 }
             }
+            listDepth += 1
+            defer { listDepth -= 1 }
             let body = try self.blocks(blocks, context: context, depth: depth + 1)
-            result += body.isEmpty ? "<text:p text:style-name=\"\(context.style)\"/>" : body
-            result += "</text:list-item>"
+            guard !body.isEmpty else {
+                result += "<text:p text:style-name=\"\(context.style)\"/></text:list-item>"
+                continue
+            }
+            // The element open in the list: the item, an unnumbered header continuing it after a table, or none.
+            var element: String? = "text:list-item"
+            for (position, part) in body.split(separator: "\u{1}", omittingEmptySubsequences: false).enumerated() {
+                var text = Substring(part)
+                if position > 0, let end = part.firstIndex(of: "\u{2}") {
+                    if let open = element { result += "</\(open)>" }
+                    result += "</text:list>\u{1}\(part[..<end])\u{2}" + continuation
+                    element = nil
+                    text = part[part.index(after: end)...]
+                }
+                guard !text.isEmpty else { continue }
+                if element == nil {
+                    result += "<text:list-header>"
+                    element = "text:list-header"
+                }
+                result += text
+            }
+            if let open = element { result += "</\(open)>" }
         }
-        return result + "</text:list>"
+        result = (result + "</text:list>").replacingOccurrences(of: continuation + "</text:list>", with: "")
+        // The outermost list writes the tables it ended for.
+        return listDepth == 0
+            ? result.replacingOccurrences(of: "\u{1}", with: "").replacingOccurrences(of: "\u{2}", with: "") : result
     }
 
     private mutating func table(_ alignments: [MarkdownTableAlignment], _ rows: [SemanticTableRow], depth: Int)
@@ -284,10 +324,13 @@ private struct ODTRenderer {
                 result += span("Strike", try self.inlines(children, depth: depth + 1))
             case .link(let destination, let title, let children):
                 let label = try self.inlines(children, depth: depth + 1)
-                if destination.isActiveLink {
+                let target =
+                    destination.anchorCandidates.first(where: anchors.contains).map { "#" + $0 }
+                    ?? destination.externalLink
+                if let target {
                     let titleAttribute = title.isEmpty ? "" : " office:title=\"\(escape(title))\""
                     result +=
-                        "<text:a xlink:type=\"simple\" xlink:href=\"\(escape(destination))\"\(titleAttribute)>"
+                        "<text:a xlink:type=\"simple\" xlink:href=\"\(escape(target))\"\(titleAttribute)>"
                         + label + "</text:a>"
                 } else {
                     report(.linkAsText, "A link to \(destination) is written as text.")
@@ -308,7 +351,7 @@ private struct ODTRenderer {
                     result += span("InlineCode", text("$\(tex)$"))
                 }
             case .footnoteReference(let number):
-                result += try footnote(number, depth: depth)
+                result += try footnote(number)
             case .softBreak:
                 result += " "
             case .lineBreak:
@@ -322,16 +365,21 @@ private struct ODTRenderer {
     }
 
     /// A native note at its first reference; later references cite it.
-    private mutating func footnote(_ number: Int, depth: Int) throws -> String {
-        guard writtenFootnotes.insert(number).inserted else {
+    private mutating func footnote(_ number: Int) throws -> String {
+        guard document.footnote(number) != nil else { return "" }
+        // Notes cannot nest: inside one, a reference is its number, and
+        // footnotes first referenced there are part of the note.
+        if insideNote || writtenFootnotes.contains(number) {
+            guard !insideNote, nativeFootnotes.contains(number) else { return span("Superscript", "\(number)") }
             return "<text:note-ref text:note-class=\"footnote\" text:reference-format=\"text\" "
                 + "text:ref-name=\"ftn\(number)\">\(number)</text:note-ref>"
         }
-        let blocks = document.footnotes.first { $0.number == number }?.blocks ?? []
-        let width = maximumWidth
-        maximumWidth = textWidth
-        defer { maximumWidth = width }
-        let body = try self.blocks(blocks, context: .body, depth: depth + 1)
+        let blocks = document.noteBlocks(number, written: &writtenFootnotes)
+        nativeFootnotes.insert(number)
+        let (width, savedInside, savedListDepth) = (maximumWidth, insideNote, listDepth)
+        (maximumWidth, insideNote, listDepth) = (textWidth, true, 0)
+        defer { (maximumWidth, insideNote, listDepth) = (width, savedInside, savedListDepth) }
+        let body = try self.blocks(blocks, context: .body, depth: 1)
         return "<text:note text:id=\"ftn\(number)\" text:note-class=\"footnote\">"
             + "<text:note-citation>\(number)</text:note-citation><text:note-body>"
             + (body.isEmpty ? "<text:p text:style-name=\"Footnote\"/>" : body) + "</text:note-body></text:note>"
@@ -503,6 +551,8 @@ private enum ODF {
             <style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>\
             <style:style style:name="Strike" style:family="text"><style:text-properties \
             style:text-line-through-style="solid"/></style:style>\
+            <style:style style:name="Superscript" style:family="text"><style:text-properties \
+            style:text-position="super 58%"/></style:style>\
             <style:style style:name="InlineCode" style:family="text"><style:text-properties \
             fo:font-family="Liberation Mono"/></style:style>\
             <style:style style:name="Table" style:family="table"><style:table-properties table:align="margins"/></style:style>\

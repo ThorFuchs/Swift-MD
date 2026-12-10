@@ -23,7 +23,8 @@ Each writer reads a `SemanticDocument` and an `ArtifactStore` and returns a
 - **Fallbacks.** A request with no usable artifact is written readably and
   reported with a `fallback` diagnostic: `math-as-source`, `diagram-as-source`
   or `image-as-text`. Raw HTML is written as text (`html-as-text`) or left out
-  (`html-omitted`, HTML only).
+  (`html-omitted`, HTML only). Plain text writes it as text and XML as an
+  `html` element, without a diagnostic.
 - **Links.** Only `http`, `https` and `mailto` links, and `#anchor` links to a
   heading in the document, stay active. Other links keep their label and show
   the destination as text (`link-as-text`).

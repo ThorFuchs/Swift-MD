@@ -30,6 +30,19 @@ public struct SemanticDocument: Sendable, Hashable {
         self.blocks = blocks
         self.footnotes = footnotes
         self.diagnostics = diagnostics
+        var index: [Int: Int] = [:]
+        for (position, footnote) in footnotes.enumerated() where index[footnote.number] == nil {
+            index[footnote.number] = position
+        }
+        footnoteIndex = index
+    }
+
+    /// Positions in ``footnotes`` by number.
+    private let footnoteIndex: [Int: Int]
+
+    /// The footnote with a number, if there is one.
+    public func footnote(_ number: Int) -> SemanticFootnote? {
+        footnoteIndex[number].map { footnotes[$0] }
     }
 
     /// Every artifact a writer may ask for, deduplicated, in document order.
@@ -81,7 +94,8 @@ public struct SemanticDocument: Sendable, Hashable {
             for block in blocks {
                 switch block.content {
                 case .heading(let level, let anchor, let inlines):
-                    result.append(SemanticHeading(level: level, anchor: anchor, text: inlines.plainText))
+                    result.append(
+                        SemanticHeading(level: level.clampedHeadingLevel, anchor: anchor, text: inlines.plainText))
                 case .quote(let children), .alert(_, let children): visit(children)
                 case .list(_, _, let items):
                     for item in items { visit(item.blocks) }

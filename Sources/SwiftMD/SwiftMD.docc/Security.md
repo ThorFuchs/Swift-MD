@@ -10,8 +10,10 @@ Treat Markdown as untrusted input. The writers are built for that:
   document, stay active.
 - No writer opens files, follows URLs or runs code. Images reach a writer only
   as artifacts the host supplies.
-- LaTeX output passes math through only without commands that reach outside
-  the document. Compile it without shell escape anyway.
+- LaTeX output passes math through only when every command and environment is
+  on an allowlist of math commands. Compile it without shell escape anyway.
+- Typst output escapes text and ends every inline expression, so Markdown text
+  is never read as Typst code.
 - Projection and writers limit nesting depth, and packages and pages have size
   limits.
 

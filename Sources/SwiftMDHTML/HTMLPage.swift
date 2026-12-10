@@ -140,11 +140,31 @@ extension HTMLWriter {
         return result
     }
 
+    /// A record ID derived from the record's name and content, so that equal input gives an equal archive.
+    private static func recordID(_ name: String, _ body: Data) -> String {
+        // Two FNV-1a hashes with different offsets fill the 128 bits of a version 8 UUID.
+        func fnv(_ offset: UInt64) -> UInt64 {
+            var hash = offset
+            for byte in Array(name.utf8) + [0] + Array(body) {
+                hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
+            }
+            return hash
+        }
+        var bytes =
+            withUnsafeBytes(of: fnv(0xcbf2_9ce4_8422_2325).bigEndian, Array.init)
+            + withUnsafeBytes(of: fnv(0x8422_2325_cbf2_9ce4).bigEndian, Array.init)
+        bytes[6] = bytes[6] & 0x0f | 0x80
+        bytes[8] = bytes[8] & 0x3f | 0x80
+        let hex = Array(bytes.map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined())
+        let groups = [0..<8, 8..<12, 12..<16, 16..<20, 20..<32].map { String(hex[$0]) }
+        return "<urn:uuid:\(groups.joined(separator: "-"))>"
+    }
+
     private func warc(_ page: Data, _ resources: [HTMLResource], date: Date) -> Data {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         let timestamp = formatter.string(from: date)
-        let info = "<urn:uuid:\(UUID().uuidString.lowercased())>"
+        let info = Self.recordID("warcinfo", page)
         var result = Data()
         func record(_ type: String, id: String, target: String?, mediaType: String, body: Data) {
             var fields = ["WARC/1.1", "WARC-Type: \(type)", "WARC-Record-ID: \(id)", "WARC-Date: \(timestamp)"]
@@ -160,11 +180,11 @@ extension HTMLWriter {
             "warcinfo", id: info, target: nil, mediaType: "application/warc-fields",
             body: Data("software: Swift-MD\r\ndescription: A generated page, not a capture of a website\r\n".utf8))
         record(
-            "resource", id: "<urn:uuid:\(UUID().uuidString.lowercased())>", target: Self.archiveOrigin + "index.html",
+            "resource", id: Self.recordID("index.html", page), target: Self.archiveOrigin + "index.html",
             mediaType: "text/html; charset=utf-8", body: page)
         for resource in resources {
             record(
-                "resource", id: "<urn:uuid:\(UUID().uuidString.lowercased())>",
+                "resource", id: Self.recordID("assets/" + resource.name, resource.data),
                 target: Self.archiveOrigin + "assets/" + resource.name, mediaType: resource.format.rawValue,
                 body: resource.data)
         }

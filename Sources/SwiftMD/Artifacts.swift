@@ -60,12 +60,20 @@ public struct Artifact: Sendable, Hashable {
     /// For math, the distance from the bottom edge up to the text baseline, in points.
     public let baseline: Double?
 
+    /// The largest width, height or baseline accepted, in points: 200 inches.
+    public static let maximumLength = 14_400.0
+
     /// Creates an artifact.
+    ///
+    /// A size whose width or height is not finite and positive, or exceeds
+    /// ``maximumLength``, is dropped, as is a baseline that is not finite or
+    /// exceeds it in magnitude. Writers then treat them as unknown.
     public init(data: Data, format: Format, size: ArtifactSize? = nil, baseline: Double? = nil) {
+        let range = Double.leastNonzeroMagnitude...Self.maximumLength
         self.data = data
         self.format = format
-        self.size = size
-        self.baseline = baseline
+        self.size = size.flatMap { range.contains($0.width) && range.contains($0.height) ? $0 : nil }
+        self.baseline = baseline.flatMap { $0.isFinite && abs($0) <= Self.maximumLength ? $0 : nil }
     }
 }
 

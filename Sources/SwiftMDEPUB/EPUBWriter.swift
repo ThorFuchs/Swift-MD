@@ -102,7 +102,7 @@ public struct EPUBWriter: Sendable {
         let title = metadata.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, XMLText.isValid(title), XMLText.isValid(metadata.identifier),
             !metadata.identifier.isEmpty, metadata.author.map(XMLText.isValid) ?? true,
-            metadata.language.range(of: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", options: .regularExpression) != nil
+            Self.isLanguageTag(metadata.language)
         else { throw EPUBError.invalidMetadata }
 
         var html = options.html
@@ -183,6 +183,20 @@ public struct EPUBWriter: Sendable {
     private static let header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 
     /// The headings as nested lists; a reader needs at least one entry.
+    /// Whether a language has the shape of a BCP 47 tag: letters, then subtags of letters and digits.
+    private static func isLanguageTag(_ language: String) -> Bool {
+        let parts = language.split(separator: "-", omittingEmptySubsequences: false)
+        guard let first = parts.first, (2...8).contains(first.count),
+            first.unicodeScalars.allSatisfy({ ("a"..."z").contains($0) || ("A"..."Z").contains($0) })
+        else { return false }
+        return parts.dropFirst().allSatisfy { part in
+            (1...8).contains(part.count)
+                && part.unicodeScalars.allSatisfy {
+                    ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0)
+                }
+        }
+    }
+
     private static func outline(_ headings: [SemanticHeading], title: String) -> String {
         let entries = headings.filter { !$0.anchor.isEmpty }
         guard !entries.isEmpty else { return "<ol><li><a href=\"content.xhtml\">\(title)</a></li></ol>" }
@@ -193,21 +207,20 @@ public struct EPUBWriter: Sendable {
             if let last = levels.last, heading.level > last {
                 result += "\n<ol>"
                 levels.append(heading.level)
+            } else if levels.isEmpty {
+                result += "<ol>"
+                levels.append(heading.level)
             } else {
-                while let last = levels.last, heading.level < last, levels.count > 1 {
+                // Close the lists whose parent entry is at this heading's level or deeper.
+                while levels.count > 1, heading.level <= levels[levels.count - 2] {
                     result += "</li>\n</ol>"
                     levels.removeLast()
                 }
-                if levels.isEmpty {
-                    result += "<ol>"
-                    levels.append(heading.level)
-                } else {
-                    result += "</li>"
-                }
+                result += "</li>"
             }
             let text = heading.text.isEmpty ? heading.anchor : heading.text
             result +=
-                "\n<li><a href=\"content.xhtml#\(XMLText.escape(heading.anchor))\">"
+                "\n<li><a href=\"content.xhtml\(XMLText.escape(String.fragmentLink(heading.anchor)))\">"
                 + "\(XMLText.escape(XMLText.sanitize(text).text))</a>"
         }
         result += "</li>"

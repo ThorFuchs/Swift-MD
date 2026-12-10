@@ -20,7 +20,9 @@ Typst does not read TeX. The writer uses, in this order:
 
 A heading's anchor becomes its label, so `#anchor` links and PDF outlines
 work. `TypstDocument.headings` lists them. Footnotes referenced more than once
-are written once and referred to by label.
+are written once and referred to by label. Footnotes can't nest: a footnote
+referenced from another footnote is appended to it, and the reference shows its
+number.
 
 Text is escaped so that no Markdown text is read as Typst markup or code.
 Pictures are stored as `assets/image-NNNN.ext` in `files`.

@@ -160,3 +160,19 @@ extension SemanticBlock {
         return blocks.first?.byteRange
     }
 }
+
+@Test func artifactsDropUnusableSizes() {
+    let data = Data([0])
+    #expect(Artifact(data: data, format: .png, size: ArtifactSize(width: .infinity, height: 1)).size == nil)
+    #expect(Artifact(data: data, format: .png, size: ArtifactSize(width: 0, height: 1)).size == nil)
+    #expect(Artifact(data: data, format: .png, size: ArtifactSize(width: 20_000, height: 1)).size == nil)
+    #expect(Artifact(data: data, format: .png, baseline: .nan).baseline == nil)
+    #expect(Artifact(data: data, format: .png, size: ArtifactSize(width: 10, height: 5), baseline: -2).baseline == -2)
+}
+
+@Test func footnotesAreFoundAndOrderedThroughNotes() throws {
+    let document = try SemanticDocument(markdown: "A[^b].\n\n[^a]: Only from b.\n\n[^b]: See[^a].\n\n[^c]: Unused.\n")
+    #expect(document.referencedFootnotes.count == 2)
+    #expect(document.footnote(document.referencedFootnotes[1])?.blocks.isEmpty == false)
+    #expect(document.footnote(99) == nil)
+}

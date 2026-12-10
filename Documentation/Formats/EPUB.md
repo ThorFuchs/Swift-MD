@@ -12,7 +12,7 @@ modification date and an optional author. Invalid metadata throws
 | --- | --- | --- |
 | `html` | `HTMLOptions()` | Options for the content; resources are always package files |
 | `stylesheet` | `EPUBWriter.defaultStylesheet` | The CSS stored as `EPUB/style.css` |
-| `includesSource` | `false` | Stores the Markdown as `EPUB/source.md`, linked from the content |
+| `includesSource` | `false` | Stores the Markdown as `EPUB/source.md`, linked from the package metadata |
 
 Content with MathML is marked with the `mathml` property. Pictures are stored
 under `EPUB/images/`.

@@ -75,7 +75,7 @@ private func compiled(_ output: WriterOutput<TypstDocument>) throws -> String? {
     let output = try write(markdown)
     let body = output.value.body
     #expect(body.contains("#heading(level: 2)[Größe 2] #label(\"größe-2\")"))
-    #expect(body.contains("#footnote[The #emph[note].] <md:footnote-1>"))
+    #expect(body.contains("#footnote[The #emph[note];.] <md:footnote-1>"))
     #expect(body.contains("#footnote(<md:footnote-1>)"))
     #expect(body.contains("#link(label(\"bericht\"))[up]"))
     #expect(body.contains("#md-alert(\"warning\", \"Warning\")[\nCareful.\n]"))

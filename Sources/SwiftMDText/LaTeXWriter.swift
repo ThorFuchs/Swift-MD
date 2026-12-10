@@ -23,6 +23,7 @@ public struct LaTeXDocument: Sendable {
           \\usepackage[T1]{fontenc}
           \\usepackage{lmodern}
           \\usepackage[utf8]{inputenc}
+          \\DeclareUnicodeCharacter{FFFD}{?}
         \\else
           \\usepackage{fontspec}
         \\fi
@@ -34,6 +35,8 @@ public struct LaTeXDocument: Sendable {
         """
 
     /// A complete `article` that compiles with pdfLaTeX, XeLaTeX or LuaLaTeX.
+    ///
+    /// pdfLaTeX supports Latin text; use LuaLaTeX or XeLaTeX for other scripts.
     ///
     /// - Parameter paper: `a4paper` or `letterpaper`.
     public func article(title: String, paper: LaTeXPaper = .a4) -> String {
@@ -64,10 +67,9 @@ public enum LaTeXPaper: String, Sendable, Hashable {
 
 /// Writes a ``SemanticDocument`` as LaTeX.
 ///
-/// Text is escaped. Formulas are the source's own TeX, unless they use a
-/// command that reads or writes files, defines macros or hides characters,
-/// such as `\input`, `\write` or `^^`; those are written as code and
-/// reported. Headings are labelled, footnotes are `\footnote`, alerts are
+/// Text is escaped. Formulas are the source's own TeX only if every command
+/// in them is a known math command of LaTeX, amsmath or amssymb; others are
+/// pictures from the ``ArtifactStore`` or code, and are reported. Headings are labelled, footnotes are `\footnote`, alerts are
 /// titled quotes, tables are `longtable`, and pictures are PDF, PNG or JPEG
 /// files from an ``ArtifactStore``. Every fallback is reported in
 /// ``WriterOutput/diagnostics``.
@@ -100,7 +102,13 @@ private struct LaTeXRenderer {
     private var filePaths: [Data: String] = [:]
     private var labels: [String: String] = [:]
     private var writtenFootnotes: Set<Int> = []
+    /// Footnotes written as `\footnote` of their own, rather than inside another.
+    private var nativeFootnotes: Set<Int> = []
+    private var insideNote = false
+    /// LaTeX nests at most four `itemize` and four `enumerate` lists, and six lists and quotes in all.
+    private var itemizeDepth = 0
     private var enumerateDepth = 0
+    private var listDepth = 0
     /// Inside a footnote or table cell, where `verbatim` cannot be used.
     private var isMoving = false
     private var range: MarkdownByteRange?
@@ -125,26 +133,25 @@ private struct LaTeXRenderer {
             case .paragraph(let inlines):
                 parts.append(try self.inlines(inlines, depth: depth + 1))
             case .heading(let level, let anchor, let inlines):
+                let level = level.clampedHeadingLevel
                 let command = ["section", "subsection", "subsubsection", "paragraph", "subparagraph", "subparagraph"][
                     level - 1]
                 // Starred headings set no counter, so the label needs an anchor of its own.
                 let label = labels[anchor].map { "\\phantomsection\\label{\($0)}\n" } ?? ""
                 parts.append("\(label)\\\(command)*{\(try self.inlines(inlines, depth: depth + 1))}")
             case .quote(let children):
-                parts.append("\\begin{quote}\n\(try self.blocks(children, depth: depth + 1))\n\\end{quote}")
+                parts.append(try quote(title: nil, children, depth: depth))
             case .alert(let kind, let children):
-                parts.append(
-                    "\\begin{quote}\n\\textbf{\(escape(kind.title))}\\par\n"
-                        + (try self.blocks(children, depth: depth + 1)) + "\n\\end{quote}")
+                parts.append(try quote(title: kind.title, children, depth: depth))
             case .code(_, let literal):
                 parts.append(code(literal.droppingFinalLineEnding))
             case .math(let tex):
-                if isSafe(tex) {
+                if LaTeXMath.isSafe(tex) {
                     // A blank line would end the paragraph inside the formula.
                     let lines = sanitized(tex).split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }
                     parts.append("\\[\n\(lines.joined(separator: "\n"))\n\\]")
                 } else if let picture = picture(.math(tex: tex, display: true)) {
-                    parts.append("\\begin{center}\n\(picture)\n\\end{center}")
+                    parts.append("{\\centering\n\(picture)\\par}")
                 } else {
                     report(
                         .mathAsSource,
@@ -153,7 +160,7 @@ private struct LaTeXRenderer {
                 }
             case .diagram(let language, let source):
                 if let picture = picture(.diagram(language: language, source: source)) {
-                    parts.append("\\begin{center}\n\(picture)\n\\end{center}")
+                    parts.append("{\\centering\n\(picture)\\par}")
                 } else {
                     report(.diagramAsSource, "No rendered \(language) was supplied; its source is written as code.")
                     parts.append(code(source.droppingFinalLineEnding))
@@ -175,7 +182,8 @@ private struct LaTeXRenderer {
     /// Code as `verbatim`, or as typewriter text where `verbatim` cannot stand.
     private mutating func code(_ literal: String) -> String {
         let clean = sanitized(literal)
-        if !isMoving, !clean.contains("\\end{verbatim}") {
+        // Compare bytes: TeX ends `verbatim` at these bytes even where a combining mark follows.
+        if !isMoving, Array(clean.utf8).firstRange(of: Array("\\end{verbatim}".utf8)) == nil {
             return "\\begin{verbatim}\n\(clean)\n\\end{verbatim}"
         }
         let lines = clean.split(separator: "\n", omittingEmptySubsequences: false).map {
@@ -187,28 +195,49 @@ private struct LaTeXRenderer {
     private mutating func list(_ marker: SemanticListMarker, _ items: [SemanticListItem], depth: Int) throws
         -> String
     {
-        var result: String
-        let end: String
+        let isOrdered: Bool
+        let start: Int
         switch marker {
-        case .bullet:
-            result = "\\begin{itemize}"
-            end = "\\end{itemize}"
-        case .ordered(let start, _):
-            enumerateDepth += 1
-            result = "\\begin{enumerate}"
-            if start != 1, (1...4).contains(enumerateDepth) {
-                let counter = ["i", "ii", "iii", "iv"][enumerateDepth - 1]
-                result += "\\setcounter{enum\(counter)}{\(start - 1)}"
-            }
-            end = "\\end{enumerate}"
+        case .bullet: (isOrdered, start) = (false, 1)
+        case .ordered(let number, _): (isOrdered, start) = (true, number)
         }
-        defer { if case .ordered = marker { enumerateDepth -= 1 } }
+        guard listDepth < 6, (isOrdered ? enumerateDepth : itemizeDepth) < 4 else {
+            // Deeper than LaTeX allows: numbered or marked paragraphs.
+            var result: [String] = []
+            for (index, item) in items.enumerated() {
+                var label = isOrdered ? "\(start.listNumber(offset: index))." : "\\textendash{}"
+                if let task = item.task { label += task ? "~$\\boxtimes$" : "~$\\square$" }
+                result.append("\\par\\noindent \(label)~" + (try blocks(item.blocks, depth: depth + 1)))
+            }
+            return result.joined(separator: "\n\n")
+        }
+        listDepth += 1
+        if isOrdered { enumerateDepth += 1 } else { itemizeDepth += 1 }
+        defer {
+            listDepth -= 1
+            if isOrdered { enumerateDepth -= 1 } else { itemizeDepth -= 1 }
+        }
+        var result = isOrdered ? "\\begin{enumerate}" : "\\begin{itemize}"
+        if isOrdered, start != 1 {
+            let counter = ["i", "ii", "iii", "iv"][enumerateDepth - 1]
+            // TeX counters hold up to 2^31 - 1.
+            result += "\\setcounter{enum\(counter)}{\(min(max(start, -2_147_483_647), 2_147_483_647) - 1)}"
+        }
         for item in items {
             let label = item.task.map { $0 ? "[$\\boxtimes$]" : "[$\\square$]" } ?? ""
             let body = try blocks(item.blocks, depth: depth + 1)
             result += "\n\\item\(label) " + body
         }
-        return result + "\n" + end
+        return result + "\n" + (isOrdered ? "\\end{enumerate}" : "\\end{itemize}")
+    }
+
+    /// A quote, or an alert with its title, as a `quote` environment where LaTeX allows one more level.
+    private mutating func quote(title: String?, _ children: [SemanticBlock], depth: Int) throws -> String {
+        let heading = title.map { "\\textbf{\(escape($0))}\\par\n" } ?? ""
+        guard listDepth < 6 else { return "\\par " + heading + (try blocks(children, depth: depth + 1)) }
+        listDepth += 1
+        defer { listDepth -= 1 }
+        return "\\begin{quote}\n" + heading + (try blocks(children, depth: depth + 1)) + "\n\\end{quote}"
     }
 
     private mutating func table(_ alignments: [MarkdownTableAlignment], _ rows: [SemanticTableRow], depth: Int)
@@ -222,7 +251,11 @@ private struct LaTeXRenderer {
             default: "l"
             }
         }.joined()
-        var result = "\\begin{longtable}{\(specification.isEmpty ? "l" : specification)}\n\\toprule"
+        // `longtable` breaks across pages but stands only at the top level.
+        let environment = depth == 0 && !isMoving ? "longtable" : "tabular"
+        var result =
+            (environment == "tabular" ? "\\par\\noindent" : "")
+            + "\\begin{\(environment)}{\(specification.isEmpty ? "l" : specification)}\n\\toprule"
         let saved = isMoving
         isMoving = true
         defer { isMoving = saved }
@@ -232,9 +265,9 @@ private struct LaTeXRenderer {
                 cells.append(try inlines(column < row.cells.count ? row.cells[column] : [], depth: depth + 1))
             }
             result += "\n" + cells.joined(separator: " & ") + " \\\\"
-            if row.isHeader { result += "\n\\midrule\n\\endhead" }
+            if row.isHeader { result += "\n\\midrule" + (environment == "longtable" ? "\n\\endhead" : "") }
         }
-        return result + "\n\\bottomrule\n\\end{longtable}"
+        return result + "\n\\bottomrule\n\\end{\(environment)}"
     }
 
     // MARK: Inlines
@@ -256,14 +289,11 @@ private struct LaTeXRenderer {
                 result += "\\sout{\(try self.inlines(children, depth: depth + 1))}"
             case .link(let destination, _, let children):
                 let label = try self.inlines(children, depth: depth + 1)
-                if destination.hasPrefix("#") {
-                    let anchor = String(destination.dropFirst())
-                    if let target = labels[anchor] ?? anchor.removingPercentEncoding.flatMap({ labels[$0] }) {
-                        result += "\\hyperref[\(target)]{\(label)}"
-                        continue
-                    }
-                } else if destination.isActiveLink {
-                    result += "\\href{\(url(destination))}{\(label)}"
+                if let target = destination.anchorCandidates.compactMap({ [labels] in labels[$0] }).first {
+                    result += "\\hyperref[\(target)]{\(label)}"
+                    continue
+                } else if let url = destination.externalLink {
+                    result += "\\href{\(hrefURL(url))}{\(label)}"
                     continue
                 }
                 report(.linkAsText, "A link to \(destination) is written as text.")
@@ -276,7 +306,7 @@ private struct LaTeXRenderer {
                     result += "\\emph{\(escape("[\(alt.isEmpty ? destination : alt)]"))}"
                 }
             case .math(let tex):
-                if isSafe(tex) {
+                if LaTeXMath.isSafe(tex) {
                     result += "\\(\(sanitized(tex))\\)"
                 } else if let picture = picture(.math(tex: tex, display: false)) {
                     result += picture
@@ -285,7 +315,7 @@ private struct LaTeXRenderer {
                     result += "\\texttt{\(escape("$\(tex)$"))}"
                 }
             case .footnoteReference(let number):
-                result += try footnote(number, depth: depth)
+                result += try footnote(number)
             case .softBreak:
                 result += "\n"
             case .lineBreak:
@@ -298,15 +328,21 @@ private struct LaTeXRenderer {
         return result
     }
 
-    private mutating func footnote(_ number: Int, depth: Int) throws -> String {
-        guard writtenFootnotes.insert(number).inserted else {
-            return "\\textsuperscript{\\ref{md-footnote-\(number)}}"
+    /// A `\\footnote` at a footnote's first reference; later references show its number.
+    private mutating func footnote(_ number: Int) throws -> String {
+        guard document.footnote(number) != nil else { return "" }
+        // Notes cannot nest: inside one, a reference is its number, and
+        // footnotes first referenced there are part of the note.
+        if insideNote || writtenFootnotes.contains(number) {
+            return !insideNote && nativeFootnotes.contains(number)
+                ? "\\textsuperscript{\\ref{md-footnote-\(number)}}" : "\\textsuperscript{\(number)}"
         }
-        let blocks = document.footnotes.first { $0.number == number }?.blocks ?? []
-        let (savedMoving, savedRange) = (isMoving, range)
-        isMoving = true
-        defer { (isMoving, range) = (savedMoving, savedRange) }
-        return "\\footnote{\\label{md-footnote-\(number)}\(try self.blocks(blocks, depth: depth + 1))}"
+        let blocks = document.noteBlocks(number, written: &writtenFootnotes)
+        nativeFootnotes.insert(number)
+        let (savedMoving, savedInside, savedRange) = (isMoving, insideNote, range)
+        (isMoving, insideNote) = (true, true)
+        defer { (isMoving, insideNote, range) = (savedMoving, savedInside, savedRange) }
+        return "\\footnote{\\label{md-footnote-\(number)}\(try self.blocks(blocks, depth: 1))}"
     }
 
     // MARK: Pictures
@@ -339,74 +375,25 @@ private struct LaTeXRenderer {
 
     // MARK: Text
 
-    /// Whether TeX from the source is safe to write as LaTeX math.
-    private func isSafe(_ tex: String) -> Bool {
-        guard !tex.contains("^^") else { return false }
-        let characters = Array(tex)
-        var index = 0
-        while index < characters.count {
-            guard characters[index] == "\\" else {
-                index += 1
-                continue
-            }
-            var end = index + 1
-            while end < characters.count, characters[end].isASCII, characters[end].isLetter { end += 1 }
-            let name = String(characters[(index + 1)..<end])
-            if Self.forbiddenCommands.contains(name) { return false }
-            if name == "begin" || name == "end" {
-                // Only math environments; others, such as `filecontents`, can write files.
-                var close = end
-                while close < characters.count, characters[close] != "}" { close += 1 }
-                guard end < characters.count, characters[end] == "{", close < characters.count,
-                    Self.mathEnvironments.contains(String(characters[(end + 1)..<close]))
-                else { return false }
-            }
-            index = max(end, index + 2)
-        }
-        return true
-    }
-
-    /// Commands that read or write files, run programs, define or rename macros, or change character codes.
-    private static let forbiddenCommands: Set<String> = [
-        "input", "include", "includeonly", "InputIfFileExists", "openin", "openout", "read", "readline", "write",
-        "immediate", "special", "catcode", "def", "edef", "gdef", "xdef", "let", "futurelet", "csname",
-        "expandafter", "newcommand", "renewcommand", "providecommand", "DeclareRobustCommand", "DeclareMathOperator",
-        "newenvironment", "renewenvironment", "usepackage", "RequirePackage", "documentclass", "makeatletter",
-        "makeatother", "lccode", "uccode", "mathcode", "endinput", "directlua", "luaexec", "ShellEscape",
-        "pdfprimitive", "primitive", "scantokens", "everyjob", "everypar", "everymath", "everydisplay", "output",
-        "verb", "url", "href", "jobname",
-    ]
-
-    /// The environments KaTeX supports inside a formula.
-    private static let mathEnvironments: Set<String> = [
-        "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "smallmatrix", "matrix*", "pmatrix*",
-        "bmatrix*", "Bmatrix*", "vmatrix*", "Vmatrix*", "cases", "dcases", "rcases", "drcases", "aligned",
-        "alignedat", "gathered", "split", "array", "darray", "subarray", "CD",
-    ]
-
     private mutating func escape(_ value: String) -> String {
         LaTeXText.escape(sanitized(value))
     }
 
-    private func url(_ destination: String) -> String {
-        var result = ""
-        for character in destination {
-            switch character {
-            case "%": result += "\\%"
-            case "#": result += "\\#"
-            case "\\": result += "\\%5C"
-            case "{": result += "\\%7B"
-            case "}": result += "\\%7D"
-            case "^": result += "\\%5E"
-            default: result.append(character)
-            }
-        }
-        return result
+    /// A URL from ``String/externalLink`` for `\\href`, which reads `#` and `%` as escaped.
+    private func hrefURL(_ url: String) -> String {
+        url.replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "#", with: "\\#")
     }
 
+    /// Replaces characters XML cannot carry, which TeX reads as commands or
+    /// rejects, and DEL and the C1 controls, which TeX also rejects.
     private mutating func sanitized(_ value: String) -> String {
-        // The same characters XML cannot carry are control characters TeX would read as commands.
-        let (clean, replaced) = XMLText.sanitize(value)
+        var (clean, replaced) = XMLText.sanitize(value)
+        if clean.unicodeScalars.contains(where: { (0x7F...0x9F).contains($0.value) }) {
+            clean = String(
+                String.UnicodeScalarView(
+                    clean.unicodeScalars.map { (0x7F...0x9F).contains($0.value) ? "\u{FFFD}" : $0 }))
+            replaced = true
+        }
         if replaced {
             diagnostics.append(
                 SemanticDiagnostic(
@@ -426,9 +413,10 @@ enum LaTeXText {
     /// Text with every character LaTeX treats as markup written as a command.
     static func escape(_ value: String) -> String {
         var result = ""
-        var previous: Character?
-        for character in value {
-            switch character {
+        var previous: Unicode.Scalar?
+        // By scalar: a combining mark must not hide a character TeX reads as markup.
+        for scalar in value.unicodeScalars {
+            switch scalar {
             case "\\": result += "\\textbackslash{}"
             case "{": result += "\\{"
             case "}": result += "\\}"
@@ -448,10 +436,10 @@ enum LaTeXText {
             case "]": result += "{]}"
             // Keep `--` and `---` from becoming dashes.
             case "-" where previous == "-": result += "{}-"
-            case "\n", "\r", "\r\n", "\t": result += " "
-            default: result.append(character)
+            case "\n", "\r", "\t": result += " "
+            default: result.unicodeScalars.append(scalar)
             }
-            previous = character
+            previous = scalar
         }
         return result
     }

@@ -221,6 +221,8 @@ private struct DOCXRenderer {
     private var mediaPaths: [Data: String] = [:]
     private var relationshipIDs: [Part: [String: String]] = [:]
     private var footnoteIDs: [Int: Int] = [:]
+    private var writtenFootnotes: Set<Int> = []
+    private var insideNote = false
     /// Bookmark IDs by heading anchor.
     private var bookmarks: [String: Int] = [:]
     private var bookmarkCount = 0
@@ -268,6 +270,7 @@ private struct DOCXRenderer {
                     runs: (lead?.runs ?? "") + runs)
                 lead = nil
             case .heading(let level, let anchor, let inlines):
+                let level = level.clampedHeadingLevel
                 let id: Int
                 if let existing = bookmarks[anchor] {
                     id = existing
@@ -411,7 +414,7 @@ private struct DOCXRenderer {
                 format = "bullet"
                 text = "•"
             case .ordered(let number, let delimiter):
-                start = number
+                start = min(max(number, 0), 32_767)
                 format = "decimal"
                 text = delimiter == .parenthesis ? "%1)" : "%1."
             }
@@ -496,14 +499,11 @@ private struct DOCXRenderer {
         var linked = style
         linked.characterStyle = "Hyperlink"
         let tooltip = title.isEmpty ? "" : " w:tooltip=\"\(escape(title))\""
-        if destination.hasPrefix("#") {
-            let anchor = String(destination.dropFirst())
-            if let id = bookmarks[anchor] ?? anchor.removingPercentEncoding.flatMap({ bookmarks[$0] }) {
-                return "<w:hyperlink w:anchor=\"\(bookmarkName(id))\"\(tooltip) w:history=\"1\">"
-                    + (try inlines(children, style: linked, depth: depth + 1)) + "</w:hyperlink>"
-            }
-        } else if destination.isActiveLink {
-            let id = relationship(type: "hyperlink", target: destination, external: true)
+        if let id = destination.anchorCandidates.compactMap({ [bookmarks] in bookmarks[$0] }).first {
+            return "<w:hyperlink w:anchor=\"\(bookmarkName(id))\"\(tooltip) w:history=\"1\">"
+                + (try inlines(children, style: linked, depth: depth + 1)) + "</w:hyperlink>"
+        } else if let target = destination.externalLink {
+            let id = relationship(type: "hyperlink", target: target, external: true)
             return "<w:hyperlink r:id=\"\(id)\"\(tooltip) w:history=\"1\">"
                 + (try inlines(children, style: linked, depth: depth + 1)) + "</w:hyperlink>"
         }
@@ -515,13 +515,16 @@ private struct DOCXRenderer {
     private mutating func footnote(_ number: Int, depth: Int) throws -> String {
         var reference = RunStyle()
         reference.characterStyle = "FootnoteReference"
-        if let id = footnoteIDs[number] {
-            // Word numbers notes by their reference order, which is the document's numbering.
-            return run(String(id), style: reference)
+        guard document.footnote(number) != nil else { return "" }
+        if insideNote || writtenFootnotes.contains(number) {
+            // Notes can't nest, and a repeated reference repeats the number.
+            return run(footnoteIDs[number].map(String.init) ?? String(number), style: reference)
         }
         let id = footnoteIDs.count + 1
         footnoteIDs[number] = id
-        let blocks = document.footnotes.first { $0.number == number }?.blocks ?? []
+        let blocks = document.noteBlocks(number, written: &writtenFootnotes)
+        insideNote = true
+        defer { insideNote = false }
         let (width, savedPart, savedRange) = (maximumWidth, part, range)
         maximumWidth = textWidth
         part = .footnotes

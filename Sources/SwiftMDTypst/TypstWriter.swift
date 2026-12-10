@@ -98,6 +98,9 @@ private struct TypstRenderer {
     private(set) var files: [(path: String, data: Data)] = []
     private var filePaths: [Data: String] = [:]
     private var writtenFootnotes: Set<Int> = []
+    /// Footnotes written as notes of their own, rather than inside another.
+    private var nativeFootnotes: Set<Int> = []
+    private var insideNote = false
     private let anchors: Set<String>
     /// The block being written, for diagnostics.
     private var range: MarkdownByteRange?
@@ -121,6 +124,7 @@ private struct TypstRenderer {
             case .paragraph(let inlines):
                 parts.append(try self.inlines(inlines, depth: depth + 1))
             case .heading(let level, let anchor, let inlines):
+                let level = level.clampedHeadingLevel
                 let content = try self.inlines(inlines, depth: depth + 1)
                 if anchor.isEmpty {
                     parts.append(String(repeating: "=", count: level) + " " + content)
@@ -231,55 +235,50 @@ private struct TypstRenderer {
             case .text(let value):
                 result += text(value)
             case .code(let value):
-                result += "#raw(\(literal(value)))"
+                result += "#raw(\(literal(value)));"
             case .emphasis(let children):
-                result += "#emph[\(try self.inlines(children, depth: depth + 1))]"
+                result += "#emph[\(try self.inlines(children, depth: depth + 1))];"
             case .strong(let children):
-                result += "#strong[\(try self.inlines(children, depth: depth + 1))]"
+                result += "#strong[\(try self.inlines(children, depth: depth + 1))];"
             case .strikethrough(let children):
-                result += "#strike[\(try self.inlines(children, depth: depth + 1))]"
+                result += "#strike[\(try self.inlines(children, depth: depth + 1))];"
             case .link(let destination, _, let children):
                 let label = try self.inlines(children, depth: depth + 1)
-                if destination.hasPrefix("#") {
-                    let anchor = String(destination.dropFirst())
-                    if let target = [anchor, anchor.removingPercentEncoding].compactMap({ $0 }).first(
-                        where: anchors.contains)
-                    {
-                        result += "#link(label(\(literal(target))))[\(label)]"
-                        continue
-                    }
-                } else if destination.isActiveLink {
-                    result += "#link(\(literal(destination)))[\(label)]"
+                if let target = destination.anchorCandidates.first(where: anchors.contains) {
+                    result += "#link(label(\(literal(target))))[\(label)];"
+                    continue
+                } else if let url = destination.externalLink {
+                    result += "#link(\(literal(url)))[\(label)];"
                     continue
                 }
                 report(.linkAsText, "A link to \(destination) is written as text.")
                 result += label + text(" (\(destination))")
             case .image(let destination, _, let alt):
                 if let picture = picture(.image(destination: destination), alt: alt) {
-                    result += "#box(\(picture))"
+                    result += "#box(\(picture));"
                 } else {
                     report(.imageAsText, "No image was supplied for \(destination); its description is written.")
-                    result += "#emph[\(text("[\(alt.isEmpty ? destination : alt)]"))]"
+                    result += "#emph[\(text("[\(alt.isEmpty ? destination : alt)]"))];"
                 }
             case .math(let tex):
                 if let math = convert(tex, display: false) {
                     result += "$\(math)$"
                 } else if let picture = picture(.math(tex: tex, display: false), alt: tex) {
                     let baseline = artifacts.artifact(for: .math(tex: tex, display: false), in: Self.formats)?.baseline
-                    result += "#box(" + (baseline.map { "baseline: \(points($0)), " } ?? "") + picture + ")"
+                    result += "#box(" + (baseline.map { "baseline: \(points($0)), " } ?? "") + picture + ");"
                 } else {
                     report(.mathAsSource, "No rendered formula was supplied; its TeX is written.")
-                    result += "#raw(\(literal("$\(tex)$")))"
+                    result += "#raw(\(literal("$\(tex)$")));"
                 }
             case .footnoteReference(let number):
                 result += try footnote(number, depth: depth)
             case .softBreak:
                 result += " "
             case .lineBreak:
-                result += "#linebreak()"
+                result += "#linebreak();"
             case .html(let literal):
                 report(.htmlAsText, "Raw HTML is written as code.")
-                result += "#raw(\(self.literal(literal)))"
+                result += "#raw(\(self.literal(literal)));"
             }
         }
         return result
@@ -287,13 +286,19 @@ private struct TypstRenderer {
 
     /// A native footnote at its first reference; later references cite it.
     private mutating func footnote(_ number: Int, depth: Int) throws -> String {
-        guard writtenFootnotes.insert(number).inserted else {
-            return "#footnote(<md:footnote-\(number)>)"
+        guard document.footnote(number) != nil else { return "" }
+        // Notes cannot nest: inside one, a reference is its number, and
+        // footnotes first referenced there are part of the note.
+        if insideNote || writtenFootnotes.contains(number) {
+            return !insideNote && nativeFootnotes.contains(number)
+                ? "#footnote(<md:footnote-\(number)>);" : "#super[\(number)];"
         }
-        let blocks = document.footnotes.first { $0.number == number }?.blocks ?? []
-        let savedRange = range
-        defer { range = savedRange }
-        return "#footnote[\(try self.blocks(blocks, depth: depth + 1))] <md:footnote-\(number)>"
+        let blocks = document.noteBlocks(number, written: &writtenFootnotes)
+        nativeFootnotes.insert(number)
+        let (savedRange, savedInside) = (range, insideNote)
+        insideNote = true
+        defer { (range, insideNote) = (savedRange, savedInside) }
+        return "#footnote[\(try self.blocks(blocks, depth: 1))] <md:footnote-\(number)>"
     }
 
     private mutating func convert(_ tex: String, display: Bool) -> String? {

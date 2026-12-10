@@ -40,7 +40,7 @@ private func isWellFormed(_ html: String) -> Bool {
     #expect(!html.contains("<script") && !html.contains("<b ") && !html.contains("href=\"javascript"))
     #expect(html.contains("<pre class=\"html\"><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></pre>"))
     #expect(html.contains("a (javascript:alert(1))"))
-    #expect(html.contains("<a href=\"https://e.org/?a=1&amp;b=&quot;2&quot;\">b</a>"))
+    #expect(html.contains("<a href=\"https://e.org/?a=1&amp;b=%222%22\">b</a>"))
     #expect(output.diagnostics.compactMap(\.fallback) == [.htmlAsText, .htmlAsText, .htmlAsText, .linkAsText])
     let omitted = try body(markdown, options: HTMLOptions(rawHTML: .omit))
     #expect(omitted.value.blocks.first?.html == "")
@@ -80,9 +80,9 @@ private func isWellFormed(_ html: String) -> Bool {
     #expect(html.contains("<a href=\"#fn:1\" id=\"fnref:1:2\">1</a>"))
     #expect(
         output.value.footnotes.contains(
-            "<li id=\"fn:1\">\n<p>First. <a href=\"#fnref:1\" class=\"footnote-backref\">↩</a> <a href=\"#fnref:1:2\" class=\"footnote-backref\">↩<sup>2</sup></a></p>\n</li>"
+            "<li id=\"fn:1\" value=\"1\">\n<p>First. <a href=\"#fnref:1\" class=\"footnote-backref\">↩</a> <a href=\"#fnref:1:2\" class=\"footnote-backref\">↩<sup>2</sup></a></p>\n</li>"
         ))
-    #expect(output.value.footnotes.contains("<li id=\"fn:2\">"))
+    #expect(output.value.footnotes.contains("<li id=\"fn:2\" value=\"2\">"))
     #expect(isWellFormed(html))
 }
 
@@ -159,4 +159,15 @@ private func isWellFormed(_ html: String) -> Bool {
     #expect(mainHTML.contains("src=\"https://document.invalid/assets/image-0001.png\""))
     let resources = plist?["WebSubresources"] as? [[String: Any]]
     #expect(resources?.first?["WebResourceData"] as? Data == TestSupport.png)
+}
+
+@Test func warcRecordsAreDeterministic() throws {
+    let document = try SemanticDocument(markdown: "# Page\n")
+    let date = Date(timeIntervalSince1970: 0)
+    let first = try HTMLWriter().page(document, title: "T", container: .warc, date: date).value
+    #expect(first == (try HTMLWriter().page(document, title: "T", container: .warc, date: date).value))
+    let text = String(decoding: first, as: UTF8.self)
+    let ids = text.split(separator: "\r\n").filter { $0.hasPrefix("WARC-Record-ID: <urn:uuid:") }
+    #expect(ids.count == 2 && Set(ids).count == 2)
+    #expect(ids.allSatisfy { $0.count == "WARC-Record-ID: <urn:uuid:00000000-0000-8000-8000-000000000000>".count })
 }

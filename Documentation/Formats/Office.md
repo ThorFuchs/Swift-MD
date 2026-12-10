@@ -15,6 +15,8 @@ can be restyled in Word, Pages or LibreOffice.
 - Headings use the Heading 1–6 styles and carry bookmarks, so `#anchor` links
   work.
 - Footnotes are native footnotes. A footnote referenced again shows its number.
+  Footnotes can't nest: a footnote referenced from another footnote is
+  appended to it.
 - Lists are native numbered or bulleted lists and keep their start number.
   Task items start with ☒ or ☐.
 - Tables keep their column alignment and repeat their header row.

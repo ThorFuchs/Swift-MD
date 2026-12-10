@@ -48,7 +48,7 @@ public struct PlainTextWriter: Sendable {
         guard !document.nests(deeperThan: 64) else { throw PlainTextError.nestingTooDeep }
         var renderer = PlainTextRenderer(width: width)
         var parts = [try renderer.blocks(document.blocks)]
-        let footnotes = document.footnotes.filter { renderer.referenced.contains($0.number) }
+        let footnotes = document.referencedFootnotes.compactMap(document.footnote)
         if !footnotes.isEmpty {
             var notes: [String] = []
             for footnote in footnotes {
@@ -73,7 +73,6 @@ private func indent(_ text: String, first: String, rest: String) -> String {
 
 private struct PlainTextRenderer {
     let width: Int
-    private(set) var referenced: Set<Int> = []
     /// How far the current block is indented, which narrows the wrap width.
     private var indentation = 0
 
@@ -89,6 +88,7 @@ private struct PlainTextRenderer {
             case .paragraph(let inlines):
                 parts.append(wrap(text(inlines)))
             case .heading(let level, _, let inlines):
+                let level = level.clampedHeadingLevel
                 let title = text(inlines).replacingOccurrences(of: "\n", with: " ")
                 let rule = String(repeating: level == 1 ? "=" : "-", count: max(3, min(title.count, 72)))
                 parts.append(title + "\n" + rule)
@@ -109,7 +109,7 @@ private struct PlainTextRenderer {
                     switch marker {
                     case .bullet: label = "- "
                     case .ordered(let start, let delimiter):
-                        label = "\(start + index)\(delimiter == .parenthesis ? ")" : ".") "
+                        label = "\(start.listNumber(offset: index))\(delimiter == .parenthesis ? ")" : ".") "
                     }
                     if let task = item.task { label += task ? "[x] " : "[ ] " }
                     let body = try nested(
@@ -189,7 +189,6 @@ private struct PlainTextRenderer {
             case .math(let tex):
                 result += tex
             case .footnoteReference(let number):
-                referenced.insert(number)
                 result += "[\(number)]"
             case .softBreak:
                 result += " "
