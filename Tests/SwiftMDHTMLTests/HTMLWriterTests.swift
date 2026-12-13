@@ -66,9 +66,10 @@ private final class Recorder: @unchecked Sendable {
     let html = output.value.html
     #expect(html.contains("<DETAILS>") && html.contains("<KBD>K</KBD>") && html.contains("</DETAILS>"))
     #expect(!html.contains("script"))
-    #expect(seen.values == [
-        "block:<details>", "inline:<kbd>", "inline:</kbd>", "block:</details>", "block:<script>s</script>",
-    ])
+    #expect(
+        seen.values == [
+            "block:<details>", "inline:<kbd>", "inline:</kbd>", "block:</details>", "block:<script>s</script>",
+        ])
     #expect(output.diagnostics.compactMap(\.fallback) == [.htmlOmitted])
     #expect(HTMLRawPolicy.filter(filter) == .filter(HTMLRawFilter(identifier: "test") { _, _ in nil }))
 }

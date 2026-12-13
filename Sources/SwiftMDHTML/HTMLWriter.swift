@@ -45,7 +45,10 @@ public struct HTMLRawFilter: Sendable, Hashable {
     public let transform: @Sendable (_ html: String, _ placement: Placement) -> String?
 
     /// Creates a filter.
-    public init(identifier: String, transform: @escaping @Sendable (_ html: String, _ placement: Placement) -> String?) {
+    public init(
+        identifier: String,
+        transform: @escaping @Sendable (_ html: String, _ placement: Placement) -> String?
+    ) {
         self.identifier = identifier
         self.transform = transform
     }
