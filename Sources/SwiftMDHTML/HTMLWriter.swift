@@ -17,6 +17,44 @@ public enum HTMLRawPolicy: Sendable, Hashable {
     case escape
     /// Raw HTML is left out.
     case omit
+    /// Raw HTML is passed through a host filter, such as an HTML sanitizer,
+    /// and its result is inserted as markup.
+    case filter(HTMLRawFilter)
+}
+
+/// A host function that turns untrusted raw HTML into markup that is safe to insert.
+///
+/// Swift-MD calls it once for each raw HTML block and each inline HTML tag, so
+/// a filter sees single tags such as `<kbd>` and `</kbd>` and must not balance
+/// them. Its result is inserted as HTML without further checks: the filter is
+/// the trust boundary. Return nil to leave the raw HTML out. For XHTML output,
+/// such as EPUB, the result must be well-formed XML.
+public struct HTMLRawFilter: Sendable, Hashable {
+    /// Where the raw HTML stands.
+    public enum Placement: Sendable, Hashable {
+        /// A raw HTML block.
+        case block
+        /// Raw inline HTML, usually one tag.
+        case inline
+    }
+
+    /// A name that identifies the filter's behavior. Filters with the same
+    /// identifier are equal.
+    public let identifier: String
+    /// The filter function.
+    public let transform: @Sendable (_ html: String, _ placement: Placement) -> String?
+
+    /// Creates a filter.
+    public init(
+        identifier: String,
+        transform: @escaping @Sendable (_ html: String, _ placement: Placement) -> String?
+    ) {
+        self.identifier = identifier
+        self.transform = transform
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.identifier == rhs.identifier }
+    public func hash(into hasher: inout Hasher) { hasher.combine(identifier) }
 }
 
 /// How pictures are referenced from the HTML.
@@ -425,6 +463,13 @@ private struct HTMLRenderer {
         case .omit:
             report(.htmlOmitted, "Raw HTML is left out.")
             return nil
+        case .filter(let filter):
+            let (clean, _) = XMLText.sanitize(literal)
+            guard let html = filter.transform(clean, block ? .block : .inline) else {
+                report(.htmlOmitted, "Raw HTML is left out.")
+                return nil
+            }
+            return html
         }
     }
 

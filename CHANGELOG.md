@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `HTMLRawPolicy.filter(HTMLRawFilter)`: raw HTML blocks and inline tags are
+  passed to a host function, such as Swift-HTML's `HTMLSanitizer`, and its
+  result is inserted as markup. Returning nil leaves the HTML out and reports
+  `htmlOmitted`. Swift-MD gains no dependency.
+- Note: code that switches exhaustively over `HTMLRawPolicy` needs a case for
+  `.filter`.
+
 ## 2.0.0
 
 Swift-MD is now one package of format writers built on one semantic document.
