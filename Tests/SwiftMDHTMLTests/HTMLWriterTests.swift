@@ -48,6 +48,31 @@ private func isWellFormed(_ html: String) -> Bool {
     #expect(isWellFormed(html))
 }
 
+private final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+    func append(_ value: String) { lock.withLock { storage.append(value) } }
+    var values: [String] { lock.withLock { storage } }
+}
+
+@Test func rawHTMLFilterSeesBlocksAndSingleTags() throws {
+    let seen = Recorder()
+    let filter = HTMLRawFilter(identifier: "test") { html, placement in
+        seen.append("\(placement):\(html)")
+        return html.contains("script") ? nil : html.uppercased()
+    }
+    let markdown = "<details>\n\nx <kbd>K</kbd>\n\n</details>\n\n<script>s</script>\n"
+    let output = try body(markdown, options: HTMLOptions(rawHTML: .filter(filter)))
+    let html = output.value.html
+    #expect(html.contains("<DETAILS>") && html.contains("<KBD>K</KBD>") && html.contains("</DETAILS>"))
+    #expect(!html.contains("script"))
+    #expect(seen.values == [
+        "block:<details>", "inline:<kbd>", "inline:</kbd>", "block:</details>", "block:<script>s</script>",
+    ])
+    #expect(output.diagnostics.compactMap(\.fallback) == [.htmlOmitted])
+    #expect(HTMLRawPolicy.filter(filter) == .filter(HTMLRawFilter(identifier: "test") { _, _ in nil }))
+}
+
 @Test func alertsTasksTablesAndCode() throws {
     let highlighter: HTMLOptions.CodeHighlighter = { code, language in
         language == "swift" ? "<span class=\"hl-keyword\">\(code)</span>" : nil
