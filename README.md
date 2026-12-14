@@ -23,14 +23,14 @@ supply is written in a readable form and reported as a diagnostic.
 | `SwiftMDText` | LaTeX, plain text and a semantic XML document |
 | `SwiftMDExport` | PDF page selection and rewriting, PDF rasterizing and archive inspection |
 
-The package depends only on Swift-GFM. It supports macOS 14, iOS 17 and
-visionOS 1, and builds and tests on Linux. The PDF helpers in `SwiftMDExport`
+The package depends only on Swift-GFM. It supports macOS 15, iOS 18 and
+visionOS 2, and builds and tests on Linux. The PDF helpers in `SwiftMDExport`
 need Apple frameworks.
 
 ## Install
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "2.1.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "3.0.0")
 ```
 
 Then add the products you use, for example
@@ -64,6 +64,9 @@ for diagnostic in page.diagnostics + word.diagnostics { print(diagnostic.message
 ```
 
 `renderSVG`, `renderDiagram` and `loadImage` stand for the host's own code.
+For Typst, the host can also pass a function that writes formulas as native
+Typst math, for example with Swift-Math-Engine's `SwiftMathTypst`; see the
+DocC article *Native Typst math with SwiftMathTypst*.
 Every writer returns a `WriterOutput` with its value and its diagnostics.
 Writers throw only for invalid options, nesting deeper than 64 levels, or
 output over a size limit.

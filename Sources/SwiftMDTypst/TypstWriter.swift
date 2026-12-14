@@ -17,6 +17,9 @@ public struct TypstDocument: Sendable {
     public let files: [(path: String, data: Data)]
     /// The document's headings; each anchor is the heading's Typst label.
     public let headings: [SemanticHeading]
+    /// Trusted host rules that ``source`` puts before ``prelude``, such as a
+    /// math font; empty when the writer was given none.
+    public let preamble: String
 
     /// The functions the body calls: `md-alert`, `md-task` and `md-image`.
     ///
@@ -40,9 +43,9 @@ public struct TypstDocument: Sendable {
 
         """
 
-    /// The prelude followed by the body: a complete main file.
+    /// The preamble, the prelude and the body: a complete main file.
     public var source: String {
-        Self.prelude + "\n" + body
+        (preamble.isEmpty ? "" : preamble + "\n") + Self.prelude + "\n" + body
     }
 }
 
@@ -52,7 +55,7 @@ public struct TypstDocument: Sendable {
 /// fallbacks are string literals. Headings are labelled with their anchors,
 /// footnotes are native Typst footnotes, and alerts and task boxes call the
 /// functions in ``TypstDocument/prelude``. Formulas use the trusted
-/// ``MathConverter`` when one is given, then a rendered artifact, then their
+/// ``MathRenderer`` when one is given, then a rendered artifact, then their
 /// TeX as code. Diagrams and images are pictures from an ``ArtifactStore``.
 /// Every fallback is reported in ``WriterOutput/diagnostics``.
 public struct TypstWriter: Sendable {
@@ -62,13 +65,44 @@ public struct TypstWriter: Sendable {
     /// source. When it throws, the formula falls back to an artifact or code.
     public typealias MathConverter = @Sendable (_ tex: String, _ display: Bool) throws -> String
 
-    private let mathConverter: MathConverter?
+    /// Translates one formula to Typst math, such as with Swift-Math-Engine's
+    /// `TypstMathEngine`.
+    ///
+    /// This is trusted application code: its ``TypstMath/body`` is inserted
+    /// as Typst source. Formulas are requested in the order they appear in
+    /// the Typst output, footnotes included. When it throws, the formula falls
+    /// back to an artifact or code and the error is reported.
+    public typealias MathRenderer = @Sendable (TypstMathRequest) throws -> TypstMath
 
-    /// Creates a writer.
+    private let math: MathRenderer?
+    private let macros: [String: String]
+    private let preamble: String
+
+    /// Creates a writer with a simple converter.
     ///
     /// - Parameter mathConverter: Converts TeX to native Typst math.
     public init(mathConverter: MathConverter? = nil) {
-        self.mathConverter = mathConverter
+        if let mathConverter {
+            self.math = { request in TypstMath(body: try mathConverter(request.tex, request.display)) }
+        } else {
+            self.math = nil
+        }
+        self.macros = [:]
+        self.preamble = ""
+    }
+
+    /// Creates a writer with a math renderer, document macros and a preamble.
+    ///
+    /// - Parameters:
+    ///   - math: Translates formulas to native Typst math.
+    ///   - macros: The macros the first formula sees. Each ``TypstMath/macros``
+    ///     result replaces them for the formulas after it.
+    ///   - preamble: Trusted Typst rules put before ``TypstDocument/prelude``,
+    ///     such as `TypstFontPreset.ibmPlex.preamble` from Swift-Math-Engine.
+    public init(math: MathRenderer?, macros: [String: String] = [:], preamble: String? = nil) {
+        self.math = math
+        self.macros = macros
+        self.preamble = preamble ?? ""
     }
 
     /// Writes a document.
@@ -81,11 +115,11 @@ public struct TypstWriter: Sendable {
     public func write(_ document: SemanticDocument, artifacts: ArtifactStore = .empty) throws
         -> WriterOutput<TypstDocument>
     {
-        var renderer = TypstRenderer(document: document, artifacts: artifacts, mathConverter: mathConverter)
+        var renderer = TypstRenderer(document: document, artifacts: artifacts, math: math, macros: macros)
         let body = try renderer.blocks(document.blocks, depth: 0)
         let value = TypstDocument(
             body: body.isEmpty ? "" : body + "\n", files: renderer.files,
-            headings: document.headings)
+            headings: document.headings, preamble: preamble)
         return WriterOutput(value: value, diagnostics: document.diagnostics + renderer.diagnostics)
     }
 }
@@ -93,7 +127,9 @@ public struct TypstWriter: Sendable {
 private struct TypstRenderer {
     let document: SemanticDocument
     let artifacts: ArtifactStore
-    let mathConverter: TypstWriter.MathConverter?
+    let math: TypstWriter.MathRenderer?
+    /// The macros the next formula sees.
+    private var macros: [String: String]
     private(set) var diagnostics: [SemanticDiagnostic] = []
     private(set) var files: [(path: String, data: Data)] = []
     private var filePaths: [Data: String] = [:]
@@ -105,10 +141,14 @@ private struct TypstRenderer {
     /// The block being written, for diagnostics.
     private var range: MarkdownByteRange?
 
-    init(document: SemanticDocument, artifacts: ArtifactStore, mathConverter: TypstWriter.MathConverter?) {
+    init(
+        document: SemanticDocument, artifacts: ArtifactStore, math: TypstWriter.MathRenderer?,
+        macros: [String: String]
+    ) {
         self.document = document
         self.artifacts = artifacts
-        self.mathConverter = mathConverter
+        self.math = math
+        self.macros = macros
         anchors = Set(document.headings.map(\.anchor))
     }
 
@@ -144,7 +184,11 @@ private struct TypstRenderer {
                 parts.append("#raw(\(self.literal(literal.droppingFinalLineEnding)), block: true\(lang))")
             case .math(let tex):
                 if let math = convert(tex, display: true) {
-                    parts.append("$ \(math) $")
+                    if let tag = math.tag {
+                        parts.append("#math.equation(block: true, numbering: _ => \(literal(tag)), $ \(math.body) $)")
+                    } else {
+                        parts.append("$ \(math.body) $")
+                    }
                 } else {
                     parts.append(
                         figure(.math(tex: tex, display: true), fallback: tex, as: .mathAsSource, label: "math"))
@@ -262,7 +306,13 @@ private struct TypstRenderer {
                 }
             case .math(let tex):
                 if let math = convert(tex, display: false) {
-                    result += "$\(math)$"
+                    if let tag = math.tag {
+                        diagnostics.append(
+                            SemanticDiagnostic(
+                                code: .mathApproximated,
+                                message: "The tag \(tag) of an inline formula was left out.", byteRange: range))
+                    }
+                    result += "$\(math.body)$"
                 } else if let picture = picture(.math(tex: tex, display: false), alt: tex) {
                     let baseline = artifacts.artifact(for: .math(tex: tex, display: false), in: Self.formats)?.baseline
                     result += "#box(" + (baseline.map { "baseline: \(points($0)), " } ?? "") + picture + ");"
@@ -301,9 +351,29 @@ private struct TypstRenderer {
         return "#footnote[\(try self.blocks(blocks, depth: 1))] <md:footnote-\(number)>"
     }
 
-    private mutating func convert(_ tex: String, display: Bool) -> String? {
-        guard let mathConverter else { return nil }
-        return try? mathConverter(tex, display)
+    /// Typst math from the host, threading macros from formula to formula.
+    private mutating func convert(_ tex: String, display: Bool) -> TypstMath? {
+        guard let math else { return nil }
+        let result: TypstMath
+        do {
+            result = try math(TypstMathRequest(tex: tex, display: display, macros: macros))
+        } catch {
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .mathConversionFailed,
+                    message: "The formula could not be translated to Typst math: \(describe(error))",
+                    byteRange: range))
+            return nil
+        }
+        if let next = result.macros { macros = next }
+        if !result.isExact {
+            let notes = result.notes.isEmpty ? "" : ": " + result.notes.joined(separator: "; ")
+            diagnostics.append(
+                SemanticDiagnostic(
+                    code: .mathApproximated, message: "The formula is approximated in Typst math\(notes)",
+                    byteRange: range))
+        }
+        return result
     }
 
     // MARK: Pictures
@@ -404,6 +474,14 @@ private struct TypstRenderer {
     private func points(_ value: Double) -> String {
         String(format: "%.2fpt", locale: Locale(identifier: "en_US_POSIX"), value)
     }
+}
+
+/// A readable description of an error from a host function.
+private func describe(_ error: any Error) -> String {
+    if let error = error as? any LocalizedError, let description = error.errorDescription {
+        return description
+    }
+    return String(describing: error)
 }
 
 /// Whether a byte may appear in `<label>` markup; other anchors use `label("…")`.
