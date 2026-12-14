@@ -27,6 +27,7 @@ results to a writer in an ``ArtifactStore``.
 
 - <doc:GettingStarted>
 - <doc:Security>
+- <doc:TypstMath>
 
 ### Document
 

@@ -21,6 +21,12 @@ public struct SemanticDiagnostic: Sendable, Hashable {
         public static let invalidCharacter = Self(rawValue: "invalid-character")
         /// Content was written in a simpler form; see ``SemanticDiagnostic/Fallback``.
         public static let fallback = Self(rawValue: "fallback")
+        /// A formula was written as native math that only approximates its TeX,
+        /// or part of it, such as an inline formula's tag, was left out.
+        public static let mathApproximated = Self(rawValue: "math-approximated")
+        /// The host's math function failed for a formula; the message says why.
+        /// The formula then falls back to an artifact or its source.
+        public static let mathConversionFailed = Self(rawValue: "math-conversion-failed")
     }
 
     /// How a writer simplified content it could not represent.

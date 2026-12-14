@@ -22,7 +22,8 @@ Some inputs are trusted by design, because they come from the host:
 - artifact data, which is copied into packages as it is;
 - MathML artifacts and the HTML returned by an `HTMLOptions.codeHighlighter`,
   which HTML inserts without escaping;
-- Typst math returned by a `TypstWriter.MathConverter`;
+- Typst math returned by a `TypstWriter.MathConverter` or
+  `TypstWriter.MathRenderer`, and the preamble given to `TypstWriter`;
 - stylesheets and metadata.
 
 Swift-MD does not check that artifact data is a valid image. Render and decode

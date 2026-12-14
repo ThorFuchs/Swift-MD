@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.0.0
+
+The only breaking change is the platform floor. The API is additive: code
+that builds with 2.1.0 builds with 3.0.0 unchanged.
+
+### Changed
+
+- Swift-MD now requires macOS 15, iOS 18 and visionOS 2, like the other
+  packages it is used with. Linux is supported as before.
+
+### Added
+
+- Native Typst math with equation numbers, approximation notes, error
+  messages and macros shared across the document:
+  `TypstWriter(math:macros:preamble:)` takes a `TypstWriter.MathRenderer`,
+  which gets a `TypstMathRequest` per formula and returns `TypstMath`. Swift-MD
+  gains no dependency; the DocC article *Native Typst math with
+  SwiftMathTypst* connects Swift-Math-Engine's `TypstMathEngine`.
+- A display formula with a tag is written as
+  `#math.equation(block: true, numbering: _ => "(3)", $ … $)`.
+- `TypstDocument.preamble`: trusted host rules, such as a math font, that
+  `TypstDocument.source` puts before the prelude.
+- Diagnostic codes `math-approximated` and `math-conversion-failed`.
+  `TypstWriter(mathConverter:)` writes the same Typst as before; when the
+  converter throws, it now also reports `math-conversion-failed` with the
+  error.
+
 ## 2.1.0
 
 ### Added
