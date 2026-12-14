@@ -30,7 +30,7 @@ need Apple frameworks.
 ## Install
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "2.0.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MD.git", from: "2.1.0")
 ```
 
 Then add the products you use, for example
