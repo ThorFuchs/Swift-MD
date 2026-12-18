@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (3.1.0)
+
+### Added
+
+- Light and dark variants of a picture: `Artifact(appearance:)` takes an
+  `ArtifactAppearance` (`.light` or `.dark`). When a store holds a dark
+  variant, `HTMLWriter` writes both pictures, classed `appearance-light`
+  and `appearance-dark`, so a page can switch with CSS and without
+  rendering again. `HTMLPage.defaultStylesheet` follows
+  `prefers-color-scheme`.
+- `ArtifactStore.artifact(for:in:appearance:)` picks one variant.
+
+### Changed
+
+- `ArtifactStore.artifact(for:in:)` skips dark variants, so every other
+  writer (Typst, DOCX, ODT, EPUB, LaTeX) keeps using the light picture.
+  Stores without appearances behave as before.
+
 ## 3.0.0
 
 The only breaking change is the platform floor. The API is additive: code
