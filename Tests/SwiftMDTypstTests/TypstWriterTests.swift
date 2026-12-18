@@ -144,3 +144,21 @@ private func compiled(_ output: WriterOutput<TypstDocument>) throws -> String? {
     let deep = String(repeating: "> ", count: 100) + "x\n"
     #expect(throws: (any Error).self) { try write(deep) }
 }
+
+@Test func blockMarksSurroundTopLevelBlocksAndNotes() throws {
+    var writer = TypstWriter(math: nil)
+    writer.marksBlocks = true
+    let markdown = "# Title\n\nText.[^1]\n\n> Quote\n> more\n\n[^1]: The note.\n"
+    let body = try writer.write(try SemanticDocument(markdown: markdown)).value.body
+    for index in 0..<3 {
+        #expect(body.contains(#"#metadata((block: \#(index), edge: "start"))<md-block>"#))
+        #expect(body.contains(#"#metadata((block: \#(index), edge: "end"))<md-block>"#))
+    }
+    #expect(!body.contains("block: 3,"))
+    #expect(body.contains(#"#metadata((footnote: 1, edge: "start"))<md-footnote>"#))
+    // A heading still starts its line.
+    #expect(body.contains("<md-block>\n\n= Title"))
+    // Off by default.
+    let plain = try TypstWriter(math: nil).write(try SemanticDocument(markdown: markdown)).value.body
+    #expect(!plain.contains("metadata"))
+}

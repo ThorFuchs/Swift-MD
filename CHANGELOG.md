@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Typst: `TypstWriter.marksBlocks` marks where each top-level block and each
+  footnote starts and ends with invisible `metadata` elements labelled
+  `md-block` and `md-footnote`, so a host can locate them on the pages, such
+  as to highlight the block being read aloud. The layout does not change.
+
 ### Changed
 
 - Typst: a rendered diagram or display formula is a `#figure` of kind

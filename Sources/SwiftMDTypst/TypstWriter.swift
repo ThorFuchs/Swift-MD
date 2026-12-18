@@ -78,6 +78,17 @@ public struct TypstWriter: Sendable {
     private let macros: [String: String]
     private let preamble: String
 
+    /// Whether to mark where each top-level block and each footnote starts
+    /// and ends, for a host that locates them on the pages, such as to
+    /// highlight the block being read aloud. Off by default.
+    ///
+    /// Marks are invisible `metadata` elements that do not change the
+    /// layout: `#metadata((block: N, edge: "start"))<md-block>` before block
+    /// `N` of ``SemanticDocument/blocks`` and `edge: "end"` after it, and
+    /// `(footnote: K, edge: …)` with the label `md-footnote` inside the note
+    /// of footnote `K`. Ask Typst for the positions of these two labels.
+    public var marksBlocks = false
+
     /// Creates a writer with a simple converter.
     ///
     /// - Parameter mathConverter: Converts TeX to native Typst math.
@@ -115,7 +126,8 @@ public struct TypstWriter: Sendable {
     public func write(_ document: SemanticDocument, artifacts: ArtifactStore = .empty) throws
         -> WriterOutput<TypstDocument>
     {
-        var renderer = TypstRenderer(document: document, artifacts: artifacts, math: math, macros: macros)
+        var renderer = TypstRenderer(
+            document: document, artifacts: artifacts, math: math, macros: macros, marksBlocks: marksBlocks)
         let body = try renderer.blocks(document.blocks, depth: 0)
         let value = TypstDocument(
             body: body.isEmpty ? "" : body + "\n", files: renderer.files,
@@ -128,6 +140,7 @@ private struct TypstRenderer {
     let document: SemanticDocument
     let artifacts: ArtifactStore
     let math: TypstWriter.MathRenderer?
+    let marksBlocks: Bool
     /// The macros the next formula sees.
     private var macros: [String: String]
     private(set) var diagnostics: [SemanticDiagnostic] = []
@@ -143,8 +156,9 @@ private struct TypstRenderer {
 
     init(
         document: SemanticDocument, artifacts: ArtifactStore, math: TypstWriter.MathRenderer?,
-        macros: [String: String]
+        macros: [String: String], marksBlocks: Bool
     ) {
+        self.marksBlocks = marksBlocks
         self.document = document
         self.artifacts = artifacts
         self.math = math
@@ -157,8 +171,11 @@ private struct TypstRenderer {
     mutating func blocks(_ blocks: [SemanticBlock], depth: Int) throws -> String {
         guard depth <= 64 else { throw TypstError.nestingTooDeep }
         var parts: [String] = []
-        for block in blocks {
+        for (index, block) in blocks.enumerated() {
             try Task.checkCancellation()
+            let marked = marksBlocks && depth == 0 && !insideNote
+            if marked { parts.append(Self.mark("block", index, edge: "start")) }
+            defer { if marked { parts.append(Self.mark("block", index, edge: "end")) } }
             if let blockRange = block.byteRange { range = blockRange }
             switch block.content {
             case .paragraph(let inlines):
@@ -210,6 +227,11 @@ private struct TypstRenderer {
             }
         }
         return parts.joined(separator: "\n\n")
+    }
+
+    /// An invisible mark that a host can locate on the pages.
+    private static func mark(_ kind: String, _ number: Int, edge: String) -> String {
+        "#metadata((\(kind): \(number), edge: \"\(edge)\"))<md-\(kind)>"
     }
 
     /// A display formula or diagram: a picture in a figure of kind
@@ -352,7 +374,14 @@ private struct TypstRenderer {
         let (savedRange, savedInside) = (range, insideNote)
         insideNote = true
         defer { (range, insideNote) = (savedRange, savedInside) }
-        return "#footnote[\(try self.blocks(blocks, depth: 1))]<md:footnote-\(number)>"
+        let content = try self.blocks(blocks, depth: 1)
+        // Inside a note the marks stay on the note's first and last line: a
+        // paragraph break would move the note's text below its number.
+        let note = marksBlocks
+            ? Self.mark("footnote", number, edge: "start") + "#[" + content + "]"
+                + Self.mark("footnote", number, edge: "end")
+            : content
+        return "#footnote[\(note)]<md:footnote-\(number)>"
     }
 
     /// Typst math from the host, threading macros from formula to formula.
