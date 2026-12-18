@@ -212,13 +212,17 @@ private struct TypstRenderer {
         return parts.joined(separator: "\n\n")
     }
 
-    /// A display formula or diagram: a centered picture, or its source as code.
+    /// A display formula or diagram: a picture in a figure of kind
+    /// `md-math` or `md-diagram`, unnumbered and outside the outline, so a
+    /// theme can style it with `show figure.where(kind: …)`; or its source
+    /// as code.
     private mutating func figure(
         _ request: ArtifactRequest, fallback: String, as kind: SemanticDiagnostic.Fallback,
         label: String
     ) -> String {
         if let picture = picture(request, alt: label) {
-            return "#align(center, \(picture))"
+            let figureKind = if case .math = request { "md-math" } else { "md-diagram" }
+            return "#figure(kind: \"\(figureKind)\", supplement: none, numbering: none, outlined: false, \(picture))"
         }
         report(kind, "No rendered \(label) was supplied; its source is written as code.")
         return "#raw(\(literal(fallback)), block: true)"

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Typst: a rendered diagram or display formula is a `#figure` of kind
+  `md-diagram` or `md-math` (unnumbered, not in the outline) instead of
+  `#align(center, …)`, so a theme can give it spacing, a surface and a
+  caption with `show figure.where(kind: …)`.
+
 ### Fixed
 
 - Typst: a footnote's label follows the footnote directly, so no space
