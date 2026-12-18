@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Typst: a footnote's label follows the footnote directly, so no space
+  appears between the note mark and the text after it, such as a period.
+
 ## 3.0.0
 
 The only breaking change is the platform floor. The API is additive: code

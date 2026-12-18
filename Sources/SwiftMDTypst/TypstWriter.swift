@@ -348,7 +348,7 @@ private struct TypstRenderer {
         let (savedRange, savedInside) = (range, insideNote)
         insideNote = true
         defer { (range, insideNote) = (savedRange, savedInside) }
-        return "#footnote[\(try self.blocks(blocks, depth: 1))] <md:footnote-\(number)>"
+        return "#footnote[\(try self.blocks(blocks, depth: 1))]<md:footnote-\(number)>"
     }
 
     /// Typst math from the host, threading macros from formula to formula.
