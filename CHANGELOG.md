@@ -1,9 +1,16 @@
 # Changelog
 
-## Unreleased
+## 3.1.0
 
 ### Added
 
+- Light and dark variants of a picture: `Artifact(appearance:)` takes an
+  `ArtifactAppearance` (`.light` or `.dark`). When a store holds a dark
+  variant, `HTMLWriter` writes both pictures, classed `appearance-light`
+  and `appearance-dark`, so a page can switch with CSS and without
+  rendering again. `HTMLPage.defaultStylesheet` follows
+  `prefers-color-scheme`.
+- `ArtifactStore.artifact(for:in:appearance:)` picks one variant.
 - Typst: `TypstWriter.marksBlocks` marks where each top-level block and each
   footnote starts and ends with invisible `metadata` elements labelled
   `md-block` and `md-footnote`, so a host can locate them on the pages, such
@@ -11,6 +18,9 @@
 
 ### Changed
 
+- `ArtifactStore.artifact(for:in:)` skips dark variants, so every other
+  writer (Typst, DOCX, ODT, EPUB, LaTeX) keeps using the light picture.
+  Stores without appearances behave as before.
 - Typst: a rendered diagram or display formula is a `#figure` of kind
   `md-diagram` or `md-math` (unnumbered, not in the outline) instead of
   `#align(center, …)`, so a theme can give it spacing, a surface and a
