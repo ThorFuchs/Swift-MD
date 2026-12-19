@@ -129,7 +129,10 @@ private func compiled(_ output: WriterOutput<TypstDocument>) throws -> String? {
         output.value.files.map(\.path) == ["assets/image-0001.png", "assets/image-0002.jpg", "assets/image-0003.svg"])
     #expect(body.contains("#box(md-image(\"assets/image-0001.png\", 48.00pt, \"A\"))"))
     #expect(body.contains("#box(md-image(\"assets/image-0001.png\", 48.00pt, \"A again\"))"))
-    #expect(body.contains("#figure(kind: \"md-diagram\", supplement: none, numbering: none, outlined: false, md-image(\"assets/image-0003.svg\", auto, \"mermaid\"))"))
+    #expect(
+        body.contains(
+            "#figure(kind: \"md-diagram\", supplement: none, numbering: none, outlined: false, md-image(\"assets/image-0003.svg\", auto, \"mermaid\"))"
+        ))
     #expect(body.contains("#emph[\\[Missing\\]]"))
     #expect(body.contains("#raw(\"A\", block: true)"))
     #expect(body.contains("#raw(\"<div>raw</div>\", block: true)"))

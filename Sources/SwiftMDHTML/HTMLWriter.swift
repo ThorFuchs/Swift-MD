@@ -433,7 +433,7 @@ private struct HTMLRenderer {
             return nil
         }
         guard let dark = artifacts.artifact(for: request, in: formats, appearance: .dark),
-              dark.format != .mathML
+            dark.format != .mathML
         else {
             return image(artifact, alt: alt, title: title, classes: className.map { [$0] } ?? [])
         }

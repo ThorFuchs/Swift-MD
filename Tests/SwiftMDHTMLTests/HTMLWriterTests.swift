@@ -233,5 +233,6 @@ private final class Recorder: @unchecked Sendable {
     let files = try body("```mermaid\nA\n```\n", artifacts: artifacts)
     #expect(
         files.value.html
-            == "<figure class=\"diagram\"><img src=\"assets/image-0001.svg\" alt=\"mermaid\" class=\"diagram\"/></figure>")
+            == "<figure class=\"diagram\"><img src=\"assets/image-0001.svg\" alt=\"mermaid\" class=\"diagram\"/></figure>"
+    )
 }

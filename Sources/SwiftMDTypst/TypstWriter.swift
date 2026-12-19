@@ -377,7 +377,8 @@ private struct TypstRenderer {
         let content = try self.blocks(blocks, depth: 1)
         // Inside a note the marks stay on the note's first and last line: a
         // paragraph break would move the note's text below its number.
-        let note = marksBlocks
+        let note =
+            marksBlocks
             ? Self.mark("footnote", number, edge: "start") + "#[" + content + "]"
                 + Self.mark("footnote", number, edge: "end")
             : content
