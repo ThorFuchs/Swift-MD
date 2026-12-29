@@ -1,5 +1,10 @@
 # Swift-MD
 
+> [!IMPORTANT]
+> **This repository is archived and no longer maintained.** Its successor is
+> [Swift-Markdown-Engine](https://github.com/ThorFuchs/Swift-Markdown-Engine), which contains the semantic document and all writers.
+> The released versions of this package stay available.
+
 Swift-MD turns Markdown into documents. It parses with
 [Swift-GFM](https://github.com/ThorFuchs/Swift-GFM), projects the syntax tree
 into one semantic document, and writes that document as HTML, EPUB, Typst,
